@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Spese</title>
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3f5f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101614" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Spese">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" href="/icon-180.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <header class="top">
+    <h1>Spese</h1>
+    <p class="sub" id="status"></p>
+  </header>
+
+  <section class="card" id="gate" hidden>
+    <h2 id="gate-title">Sblocca</h2>
+    <form id="gate-form" autocomplete="on">
+      <p class="sub" id="gate-hint"></p>
+      <label for="pw">Password</label>
+      <input id="pw" type="password" autocomplete="current-password" required>
+      <div id="pw2-wrap" hidden>
+        <label for="pw2">Ripeti la password</label>
+        <input id="pw2" type="password" autocomplete="new-password">
+      </div>
+      <button class="primary" id="gate-btn" type="submit">Sblocca</button>
+      <p class="msg" id="gate-msg" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <div id="app" hidden>
+    <nav class="tabs" role="tablist" aria-label="Sezioni">
+      <button type="button" role="tab" id="t-spese" aria-selected="true">Spese</button>
+      <button type="button" role="tab" id="t-importa" aria-selected="false">Importa</button>
+      <button type="button" role="tab" id="t-altro" aria-selected="false">Altro</button>
+    </nav>
+
+    <div id="v-spese" class="view">
+      <section class="card" aria-labelledby="h-new">
+        <h2 id="h-new">Nuova spesa</h2>
+        <form id="f" autocomplete="off">
+          <div>
+            <label for="amount">Importo</label>
+            <div class="amount"><span>€</span><input id="amount" inputmode="decimal" type="text" placeholder="0,00" required></div>
+          </div>
+          <div>
+            <label id="lbl-cat">Categoria</label>
+            <div class="chips" id="chips" role="group" aria-labelledby="lbl-cat"></div>
+            <div id="newcat-wrap" class="reveal" hidden><input id="newcat" type="text" maxlength="60" placeholder="Nome della nuova categoria" aria-label="Nome della nuova categoria"></div>
+          </div>
+          <div>
+            <label id="lbl-pay">Pagato con</label>
+            <div class="chips" id="paychips" role="group" aria-labelledby="lbl-pay"></div>
+            <div id="newpay-wrap" class="reveal" hidden><input id="newpay" type="text" maxlength="40" placeholder="Nome del metodo di pagamento" aria-label="Nome del metodo di pagamento"></div>
+          </div>
+          <div class="row">
+            <div><label for="date">Data</label><input id="date" type="date" required></div>
+            <div><label for="note">Nota</label><input id="note" type="text" maxlength="120" placeholder="facoltativa"></div>
+          </div>
+          <button class="primary" id="add" type="submit">Aggiungi spesa</button>
+          <button class="ghost" id="cancel" type="button" hidden>Annulla modifica</button>
+          <p class="msg" id="msg" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+
+      <section class="card" aria-labelledby="h-month">
+        <h2 id="h-month">Riepilogo</h2>
+        <div class="seg" role="group" aria-label="Periodo">
+          <button type="button" id="m-month" aria-pressed="true">Mese</button>
+          <button type="button" id="m-year" aria-pressed="false">Anno</button>
+        </div>
+        <div class="nav">
+          <button type="button" id="prev" aria-label="Periodo precedente">‹</button>
+          <strong id="mlabel"></strong>
+          <button type="button" id="next" aria-label="Periodo successivo">›</button>
+        </div>
+        <p class="total num" id="total">0,00 €</p>
+        <p class="sub" id="count"></p>
+        <h2 class="sect">Per categoria</h2>
+        <div class="bars" id="bars"></div>
+        <h2 class="sect">Per modalità di pagamento</h2>
+        <div class="bars" id="paybars"></div>
+        <div id="yearonly" hidden>
+          <h2 class="sect">Mese per mese</h2>
+          <div class="mlist" id="mlist"></div>
+          <h2 class="sect">Categoria per mese</h2>
+          <div class="scroll"><table id="grid"></table></div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="h-list">
+        <h2 id="h-list">Movimenti</h2>
+        <ul id="list"></ul>
+        <p class="empty" id="empty" hidden></p>
+      </section>
+    </div>
+
+    <div id="v-importa" class="view" hidden>
+      <section class="card" aria-labelledby="h-imp">
+        <h2 id="h-imp">Importa un estratto conto</h2>
+        <p class="sub">Scegli il file scaricato dalla banca (CSV o Excel). Il programma propone una categoria per ogni spesa, tu correggi e confermi. Le scelte vengono ricordate per le volte dopo.</p>
+        <div class="stack">
+          <div>
+            <label for="imp-file">File</label>
+            <input id="imp-file" type="file" accept=".csv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+          </div>
+          <div class="row">
+            <div><label for="imp-pay">Pagato con</label><input id="imp-pay" type="text" list="paylist" value="Carta" maxlength="40"></div>
+            <div><label for="imp-year">Anno</label><select id="imp-year"></select></div>
+          </div>
+          <p class="msg" id="imp-msg" role="status" aria-live="polite"></p>
+        </div>
+      </section>
+      <section class="card" id="imp-prev" hidden aria-labelledby="h-prev">
+        <h2 id="h-prev">Anteprima</h2>
+        <p class="sub" id="imp-sum"></p>
+        <div class="stack">
+          <div>
+            <label for="imp-sign">Nel file le spese sono importi</label>
+            <select id="imp-sign"><option value="neg">negativi (con il segno meno)</option><option value="pos">positivi</option></select>
+          </div>
+          <label class="check"><input type="checkbox" id="imp-remember" checked> Ricorda le categorie scelte per i prossimi estratti</label>
+        </div>
+        <ul id="imp-list"></ul>
+        <button class="primary" id="imp-go" type="button">Importa</button>
+        <p class="msg" id="imp-msg2" role="status" aria-live="polite"></p>
+      </section>
+    </div>
+
+    <div id="v-altro" class="view" hidden>
+      <section class="card" aria-labelledby="h-rules">
+        <h2 id="h-rules">Categorie ricordate</h2>
+        <p class="sub">Quando importi un estratto, un esercente con una regola prende subito la categoria. Elimina una regola se è sbagliata.</p>
+        <ul id="rules"></ul>
+        <p class="empty" id="rules-empty" hidden>Ancora nessuna regola: nascono quando importi un estratto.</p>
+      </section>
+      <section class="card" aria-labelledby="h-bk">
+        <h2 id="h-bk">Copia dei dati</h2>
+        <p class="sub">Il file cifrato si apre solo con la tua password. Il CSV invece è in chiaro: tienilo al sicuro.</p>
+        <div class="stack">
+          <a class="btn" href="/api/export.enc" download="spese.enc">Scarica copia cifrata</a>
+          <a class="btn" href="/api/export.csv" download="spese.csv">Scarica CSV in chiaro</a>
+        </div>
+      </section>
+      <section class="card" aria-labelledby="h-pw">
+        <h2 id="h-pw">Cambia password</h2>
+        <form id="pwf" autocomplete="off" class="stack">
+          <div><label for="pw-old">Password attuale</label><input id="pw-old" type="password" autocomplete="current-password"></div>
+          <div><label for="pw-new">Nuova password (almeno 8 caratteri)</label><input id="pw-new" type="password" autocomplete="new-password"></div>
+          <button class="primary" type="submit">Cambia password</button>
+          <p class="msg" id="pw-msg" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+      <section class="card">
+        <button class="ghost" id="lock" type="button">Blocca ora</button>
+      </section>
+    </div>
+  </div>
+</main>
+<datalist id="catlist"></datalist>
+<datalist id="paylist"></datalist>
+<script src="/app.js"></script>
+</body>
+</html>
