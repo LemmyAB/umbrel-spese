@@ -2,7 +2,7 @@ manifestVersion: 1
 id: home-spese
 category: finance
 name: Spese
-version: "1.0.0"
+version: "1.0.1"
 tagline: Le tue spese, cifrate, dal telefono
 description: >-
   Tracker di spese personale. Registri importo, categoria, modalità di pagamento e data,
@@ -26,4 +26,4 @@ defaultUsername: ""
 defaultPassword: ""
 submitter: Home
 submission: ""
-releaseNotes: ""
+releaseNotes: "Importazione: date all'americana (mese/giorno), riconoscimento di Uber e altri esercenti."
