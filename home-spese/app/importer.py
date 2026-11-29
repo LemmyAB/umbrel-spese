@@ -89,7 +89,7 @@ def read_rows(name, raw):
 
 # ---------- date e importi ----------
 
-def parse_date(v):
+def parse_date(v, order="dmy"):
     if isinstance(v, float):
         if 36526 <= v <= 73050:
             return (datetime.date(1899, 12, 30) + datetime.timedelta(days=int(v))).isoformat()
@@ -103,6 +103,8 @@ def parse_date(v):
         if not m:
             return None
         d, mo, y = map(int, m.groups())
+        if order == "mdy":
+            d, mo = mo, d
         if y < 100:
             y += 2000
     try:
@@ -159,6 +161,17 @@ def _find(head, keys, exclude=()):
     return None
 
 
+def date_order(values):
+    """'mdy' (all'americana, es. 11/27/2026) se il file lo mostra, altrimenti 'dmy'."""
+    first_big = second_big = False
+    for v in values:
+        m = re.match(r"^\s*(\d{1,2})[/\-.](\d{1,2})[/\-.]\d{2,4}", str(v))
+        if m:
+            first_big |= int(m.group(1)) > 12
+            second_big |= int(m.group(2)) > 12
+    return "mdy" if second_big and not first_big else "dmy"
+
+
 def find_columns(rows):
     for idx, r in enumerate(rows[:40]):
         head = [_norm_head(c) for c in r]
@@ -204,8 +217,8 @@ DEFAULT_RULES = {
     "Carburante": ["ENI", "ENI STATION", "Q8", "TAMOIL", "ESSO", "IP STATION", "SHELL", "AREA DI SERVIZIO", "DISTRIBUTORE", "CARBURANT", "KUWAIT", "AGIP", "ERG"],
     "Spesa": ["CONAD", "COOP", "ESSELUNGA", "LIDL", "EUROSPIN", "CARREFOUR", "MD", "PAM", "IPER", "FAMILA", "DESPAR", "ALDI", "SUPERMERCAT", "BENNET", "TIGROS", "PENNY", "SIGMA", "PRIX", "NATURASI"],
     "Ristoranti": ["RISTORANT", "PIZZERIA", "TRATTORIA", "OSTERIA", "MCDONALD", "BURGER", "KFC", "SUSHI", "GELATERIA", "PASTICCERIA", "CAFFE", "BIRRERIA", "PANINOTECA", "AUTOGRILL", "JUST EAT", "DELIVEROO", "GLOVO", "BAR"],
-    "Viaggi": ["BOOKING", "AIRBNB", "RYANAIR", "EASYJET", "ITA AIRWAYS", "ALITALIA", "TRENITALIA", "ITALO", "FLIXBUS", "HOTEL", "ALBERGO", "AUTOSTRAD", "TELEPASS", "EXPEDIA", "CAMPING", "AREA SOSTA", "PARCHEGGIO"],
-    "Abbonamenti": ["NETFLIX", "SPOTIFY", "PRIME VIDEO", "DISNEY", "DAZN", "APPLE COM BILL", "GOOGLE ONE", "YOUTUBE", "ICLOUD", "NOW TV"],
+    "Viaggi": ["UBER", "BOLT", "FREE NOW", "BOOKING", "AIRBNB", "RYANAIR", "EASYJET", "ITA AIRWAYS", "ALITALIA", "TRENITALIA", "ITALO", "FLIXBUS", "HOTEL", "ALBERGO", "AUTOSTRAD", "TELEPASS", "EXPEDIA", "CAMPING", "AREA SOSTA", "PARCHEGGIO"],
+    "Abbonamenti": ["UBER ONE", "NETFLIX", "SPOTIFY", "PRIME VIDEO", "DISNEY", "DAZN", "APPLE COM BILL", "GOOGLE ONE", "YOUTUBE", "ICLOUD", "NOW TV"],
     "Salute": ["FARMACIA", "PARAFARM", "OSPEDALE", "CLINICA", "OCULIST", "DENTIST", "LABORATORIO ANALISI", "POLIAMBULATORIO"],
     "Shopping online": ["AMAZON", "AMZN", "EBAY", "ZALANDO", "ALIEXPRESS", "SHEIN"],
     "Multe": ["MULTA", "POLIZIA LOCALE", "COMANDO POLIZIA", "VERBALE"],
@@ -222,16 +235,18 @@ def _hit(padded, kw):
 
 
 def classify(desc, user_rules):
-    """(categoria, 'tua'|'suggerita'|'') secondo le regole imparate e quelle predefinite."""
+    """(categoria, 'tua'|'suggerita'|'') secondo le regole imparate e quelle predefinite.
+    Vince la parola chiave piu lunga, cosi \"UBER ONE\" batte \"UBER\"."""
     padded = " %s " % norm_desc(desc)
     for r in sorted(user_rules, key=lambda r: -len(r["match"])):
         if r["match"] and " %s " % r["match"] in padded:
             return r["cat"], "tua"
+    best = ("", 0)
     for cat, kws in DEFAULT_RULES.items():
         for kw in kws:
-            if _hit(padded, kw):
-                return cat, "suggerita"
-    return "", ""
+            if _hit(padded, kw) and len(kw) > best[1]:
+                best = (cat, len(kw))
+    return (best[0], "suggerita") if best[0] else ("", "")
 
 # ---------- estrazione delle righe ----------
 
@@ -243,9 +258,11 @@ def extract(name, raw, sign=None):
     if not cols:
         raise ValueError("Non trovo le colonne data e importo. Scrivimi com'e fatto il file e lo adatto.")
     parsed = []
-    for r in rows[cols["header"] + 1:]:
+    body = rows[cols["header"] + 1:]
+    order = date_order([r[cols["date"]] for r in body if cols["date"] < len(r)])
+    for r in body:
         get = lambda i: r[i] if i is not None and i < len(r) else ""
-        d = parse_date(get(cols["date"]))
+        d = parse_date(get(cols["date"]), order)
         if not d:
             continue
         desc = " ".join(str(get(cols["desc"])).split()) if cols["desc"] is not None else ""
