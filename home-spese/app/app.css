@@ -97,3 +97,4 @@ li.rule{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;p
 li.rule:first-child{border-top:0}
 li.rule button{font:500 13px system-ui,sans-serif;color:var(--muted);background:none;border:0;cursor:pointer;min-height:36px}
 @media (prefers-reduced-motion:no-preference){.fill{transition:width .3s}}
+button.link{justify-self:start;background:none;border:0;color:var(--muted);font:500 13px system-ui,sans-serif;padding:2px 0;cursor:pointer;text-align:left;min-height:32px;text-decoration:underline}

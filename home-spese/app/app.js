@@ -212,7 +212,7 @@ function drawRules(){
   S.rules.slice().sort(function(a,b){return a.match<b.match?-1:1}).forEach(function(r){
     var b=el("button",{type:"button",text:"Elimina"});
     b.onclick=async function(){try{S=await api("/api/rule/delete",{match:r.match});drawRules()}catch(e){}};
-    ul.append(el("li",{"class":"rule"},el("span",{text:r.match+" → "+r.cat}),b));
+    ul.append(el("li",{"class":"rule"},el("span",{text:r.match+" → "+(r.cat==="__ignora__"?"ignora sempre":r.cat)}),b));
   });
 }
 $("pwf").addEventListener("submit",async function(ev){
@@ -235,7 +235,7 @@ async function impParse(sign){
   try{
     var r=await api("/api/import/parse",{name:IM.name,b64:IM.b64,sign:sign||undefined});
     IM.rows=r.rows;IM.info=r.info;S.cats=r.cats;S.pays=r.pays;fillLists();
-    IM.rows.forEach(function(x){x.val=x.cat||"";x.manual=false;x.chk=true});
+    IM.rows.forEach(function(x){x.ign=x.cat==="__ignora__";x.val=x.ign?"":(x.cat||"");x.manual=false;x.chk=!x.ign;x.ignNew=false});
     $("imp-sign").value=r.info.sign;say("imp-msg","");$("imp-prev").hidden=false;impDraw();
   }catch(e){IM.rows=null;$("imp-prev").hidden=true;say("imp-msg",e.message,"err")}
 }
@@ -256,18 +256,19 @@ function impDraw(){
   var vis=impVisible(),y=$("imp-year").value;
   var cred=IM.rows.filter(function(r){return r.kind==="E"&&(y==="all"||r.date.slice(0,4)===y)}).length;
   var dups=vis.filter(function(r){return r.dup}).length;
-  var todo=vis.filter(function(r){return !r.dup&&r.chk&&!r.val.trim()}).length;
   var ul=$("imp-list");ul.textContent="";
   vis.sort(function(a,b){
     var ta=(!a.dup&&!a.val)?0:1,tb=(!b.dup&&!b.val)?0:1;
+    ta=(!a.dup&&!a.ign&&!a.val)?0:(a.ign?2:1);tb=(!b.dup&&!b.ign&&!b.val)?0:(b.ign?2:1);
     return ta-tb||(a.date<b.date?1:a.date>b.date?-1:0);
   });
   vis.forEach(function(r){
-    var li=el("li",{"class":"imp"+(r.dup?" dup":"")+(!r.dup&&r.chk&&!r.val.trim()?" todo":"")});
+    var li=el("li",{"class":"imp"+(r.dup?" dup":"")+(r.ign?" dup":"")+(!r.dup&&!r.ign&&r.chk&&!r.val.trim()?" todo":"")});
     var cb=el("input",{type:"checkbox","aria-label":"Importa questa spesa"});cb.checked=r.chk&&!r.dup;cb.disabled=r.dup;
-    cb.onchange=function(){r.chk=cb.checked;impSummary()};
-    li.append(el("div",{"class":"line"},cb,el("div",{"class":"d"},el("span",{text:r.desc||"(senza descrizione)"}),el("small",{text:dlabel(r.date)+(r.dup?" · già presente":"")})),el("div",{"class":"num",text:eur(r.amount)})));
-    if(!r.dup){
+    if(r.ign)cb.checked=false;
+    cb.onchange=function(){r.chk=cb.checked;if(r.ign&&cb.checked){r.ign=false;r.ignNew=false;impDraw();return}impSummary()};
+    li.append(el("div",{"class":"line"},cb,el("div",{"class":"d"},el("span",{text:r.desc||"(senza descrizione)"}),el("small",{text:dlabel(r.date)+(r.dup?" · già presente":"")+(r.ign?" · ignorata (addebito cumulativo già nel dettaglio della carta). Spunta per importarla.":"")})),el("div",{"class":"num",text:eur(r.amount)})));
+    if(!r.dup&&!r.ign){
       var inp=el("input",{type:"text",list:"catlist",placeholder:"Categoria",maxlength:"60","aria-label":"Categoria di "+(r.desc||"questa spesa")});
       inp.value=r.val;
       inp.oninput=function(){r.val=inp.value;r.manual=true;li.classList.toggle("todo",r.chk&&!inp.value.trim());impSummary()};
@@ -275,7 +276,9 @@ function impDraw(){
         var v=inp.value.trim();
         if(v&&r.key){IM.rows.forEach(function(o){if(o!==r&&o.key===r.key&&!o.dup&&!o.manual){o.val=v}});impDraw()}
       };
-      li.append(inp);
+      var ig=el("button",{type:"button","class":"link",text:"Ignora sempre (non è una spesa nuova)"});
+      ig.onclick=function(){IM.rows.forEach(function(o){if(o.key===r.key&&!o.dup){o.ign=true;o.chk=false;o.ignNew=true}});impDraw()};
+      li.append(inp,ig);
     }
     ul.append(li);
   });
@@ -283,20 +286,22 @@ function impDraw(){
   impSummary();
 }
 function impSummary(){
-  var vis=IM.vis,chosen=vis.filter(function(r){return !r.dup&&r.chk}),todo=chosen.filter(function(r){return !r.val.trim()}).length;
+  var vis=IM.vis,chosen=vis.filter(function(r){return !r.dup&&!r.ign&&r.chk}),todo=chosen.filter(function(r){return !r.val.trim()}).length;
+  var nign=vis.filter(function(r){return r.ign&&!r.dup}).length,newIgn=vis.filter(function(r){return r.ignNew});
   var tot=chosen.reduce(function(s,r){return s+r.amount},0);
-  $("imp-sum").textContent=vis.length+" spese nel file"+(IM.dups?" · "+IM.dups+" già presenti":"")+(IM.cred?" · "+IM.cred+" accrediti ignorati":"")+" · da classificare: "+todo;
-  var b=$("imp-go");b.disabled=!chosen.length||todo>0;
-  b.textContent=todo>0?"Classifica ancora "+todo+(todo===1?" spesa":" spese"):chosen.length?"Importa "+chosen.length+(chosen.length===1?" spesa":" spese")+" ("+eur(tot)+")":"Niente da importare";
+  $("imp-sum").textContent=vis.length+" spese nel file"+(IM.dups?" · "+IM.dups+" già presenti":"")+(nign?" · "+nign+" ignorate":"")+(IM.cred?" · "+IM.cred+" accrediti ignorati":"")+" · da classificare: "+todo;
+  var b=$("imp-go");b.disabled=(!chosen.length&&!newIgn.length)||todo>0;
+  b.textContent=todo>0?"Classifica ancora "+todo+(todo===1?" spesa":" spese"):chosen.length?"Importa "+chosen.length+(chosen.length===1?" spesa":" spese")+" ("+eur(tot)+")":newIgn.length?"Salva la regola «ignora»":"Niente da importare";
 }
 $("imp-go").onclick=async function(){
   var pm=$("imp-pay").value.trim();
   if(!pm){say("imp-msg2","Scrivi come hai pagato (per esempio Carta).","err");return}
   var rem=$("imp-remember").checked;
-  var rows=IM.vis.filter(function(r){return !r.dup&&r.chk}).map(function(r){return {date:r.date,amount:r.amount,desc:r.desc,h:r.h,cat:r.val.trim(),remember:rem&&(r.manual||!r.cat)}});
+  var ignore=[],seenK={};IM.vis.forEach(function(r){if(r.ignNew&&!seenK[r.key]){seenK[r.key]=1;ignore.push(r.desc)}});
+  var rows=IM.vis.filter(function(r){return !r.dup&&!r.ign&&r.chk}).map(function(r){return {date:r.date,amount:r.amount,desc:r.desc,h:r.h,cat:r.val.trim(),remember:rem&&(r.manual||!r.cat)}});
   $("imp-go").disabled=true;say("imp-msg2","Importo…");
   try{
-    var r=await api("/api/import/commit",{pay:pm,rows:rows});
+    var r=await api("/api/import/commit",{pay:pm,rows:rows,ignore:ignore});
     S=r;lastSet("spese-pay",pm);
     var last=rows.map(function(x){return x.date}).sort().pop();if(last)month=last.slice(0,7);
     IM=null;$("imp-file").value="";$("imp-prev").hidden=true;say("imp-msg2","");

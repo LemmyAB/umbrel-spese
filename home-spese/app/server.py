@@ -54,7 +54,7 @@ def lists():
             if e.get(k) and e[k].lower() not in [x.lower() for x in lst]:
                 lst.append(e[k])
     for r in V.data["rules"]:
-        if r["cat"].lower() not in [x.lower() for x in cats]:
+        if r["cat"] != importer.IGNORE and r["cat"].lower() not in [x.lower() for x in cats]:
             cats.append(r["cat"])
     return cats, pays
 
@@ -75,6 +75,8 @@ def clean_entry(b, keep=None):
     if not 0 < amount < 1e7:
         raise Bad("L'importo deve essere maggiore di zero.")
     cat = canon(b.get("cat"), cats, 60)
+    if cat.startswith("__"):
+        raise Bad("Nome di categoria non consentito.")
     pay = canon(b.get("pay"), pays, 40)
     if not cat:
         raise Bad("Serve una categoria.")
@@ -109,8 +111,11 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # il telefono ha chiuso la connessione prima della fine
 
     def token(self):
         for part in (self.headers.get("Cookie") or "").split(";"):
@@ -289,7 +294,7 @@ class H(BaseHTTPRequestHandler):
             return dict(rows=rows, info=info, cats=lists()[0], pays=lists()[1])
         if path == "/api/import/commit":
             items = b.get("rows")
-            if not isinstance(items, list) or not items or len(items) > 5000:
+            if not isinstance(items, list) or len(items) > 5000 or (not items and not b.get("ignore")):
                 raise Bad("Niente da importare.")
             have = {e.get("h") for e in d["entries"] if e.get("h")}
             added = skipped = 0
@@ -313,6 +318,10 @@ class H(BaseHTTPRequestHandler):
                             if r["match"] == key:
                                 r["cat"] = e["cat"]
                 added += 1
+            for desc in (b.get("ignore") or [])[:500]:
+                key = importer.merchant_key(str(desc))
+                if key and not any(r["match"] == key for r in d["rules"] + new_rules):
+                    new_rules.append(dict(match=key, cat=importer.IGNORE))
             d["entries"].extend(new_entries)
             d["rules"].extend(new_rules)
             V.save()

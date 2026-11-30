@@ -229,6 +229,11 @@ DEFAULT_RULES = {
 }
 
 
+IGNORE = "__ignora__"
+# Addebiti cumulativi di carta sul conto: il dettaglio sta nell'estratto della carta, quindi non vanno contati due volte.
+DEFAULT_IGNORE = ["AMERICAN EXPRESS", "AMERICANEXPRESS", "AMEX", "AM EX"]
+
+
 def _hit(padded, kw):
     kw = norm_desc(kw)
     return (" %s " % kw in padded) if len(kw) <= 4 else (kw in padded)
@@ -241,6 +246,8 @@ def classify(desc, user_rules):
     for r in sorted(user_rules, key=lambda r: -len(r["match"])):
         if r["match"] and " %s " % r["match"] in padded:
             return r["cat"], "tua"
+    if any(_hit(padded, kw) for kw in DEFAULT_IGNORE):
+        return IGNORE, "suggerita"
     best = ("", 0)
     for cat, kws in DEFAULT_RULES.items():
         for kw in kws:
