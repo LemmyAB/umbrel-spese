@@ -2,7 +2,7 @@ manifestVersion: 1
 id: home-spese
 category: finance
 name: Spese
-version: "1.0.4"
+version: "1.0.7"
 tagline: Le tue spese, cifrate, dal telefono
 description: >-
   Tracker di spese personale. Registri importo, categoria, modalità di pagamento e data,
