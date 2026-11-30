@@ -144,10 +144,15 @@ def parse_amount(v):
 def _norm_head(s):
     return re.sub(r"\s+", " ", str(s).strip().lower())
 
-DATE_PRI = ["data operazione", "data transazione", "data movimento", "data contabile", "data acquisto", "data", "date", "data valuta"]
+DATE_PRI = ["data operazione", "data transazione", "data movimento", "data contabile", "data acquisto", "data", "date", "data valuta", "data di inizio", "data inizio", "started date", "data di completamento", "completed date"]
 DESC_KEYS = ["descrizione", "causale", "dettagli", "dettaglio", "esercente", "description", "merchant", "controparte", "beneficiario", "operazione", "movimento"]
 AMT_KEYS = ["importo in euro", "importo eur", "importo", "amount", "ammontare", "valore", "euro"]
 DEB_KEYS = ["addebiti", "addebito", "dare", "uscite", "uscita", "debit"]
+STATE_KEYS = ["state", "stato", "status"]
+PROD_KEYS = ["prodotto", "product"]
+FEE_KEYS = ["costo", "commissioni", "commissione", "fee", "spese"]
+BAD_STATE = ("ANNULL", "RIFIUT", "FALLIT", "REVERT", "DECLIN", "CANCEL", "FAILED", "REJECT", "STORNAT")
+SKIP_PROD = ("RISPARM", "SAVING", "POCKET", "VAULT", "SALVADANAI")
 CRE_KEYS = ["accrediti", "accredito", "avere", "entrate", "entrata", "credit"]
 
 
@@ -184,7 +189,14 @@ def find_columns(rows):
         if am is None and deb is None:
             continue
         ds = _find(head, DESC_KEYS, (di, am, deb, cre))
-        return dict(header=idx, date=di, desc=ds, amount=am, debit=deb, credit=cre)
+        st = _find(head, STATE_KEYS, (di, am, deb, cre))
+        pr = _find(head, PROD_KEYS, (di, am, deb, cre))
+        fe = _find(head, FEE_KEYS, (di, am, deb, cre, ds))
+        used = {x for x in (di, am, deb, cre) if x is not None}
+        more = [i for i, h in enumerate(head) if i not in used and any(h == k or (len(k) > 4 and k in h) for k in DESC_KEYS)]
+        if ds is not None:
+            more = [ds] + [i for i in more if i != ds]
+        return dict(header=idx, date=di, desc=ds, descs=more, state=st, prod=pr, fee=fe, amount=am, debit=deb, credit=cre)
     # senza intestazione: si indovina dal contenuto
     for idx, r in enumerate(rows[:40]):
         dcols = [i for i, c in enumerate(r) if parse_date(c)]
@@ -199,7 +211,7 @@ def find_columns(rows):
 # ---------- parole chiave e classificazione ----------
 
 NOISE = {"ACQUISTO", "PAGAMENTO", "POS", "CARTA", "CARD", "SU", "DEL", "IL", "LA", "DI", "DA", "ITA", "IT", "EUR", "PURCHASE", "COMPRA",
-         "CIRCUITO", "VISA", "MASTERCARD", "PRESSO", "TRANSAZIONE", "OPERAZIONE", "N", "NR", "SRL", "SPA", "SNC", "SAS", "E"}
+         "ADDEBITO", "SEPA", "DD", "SDD", "PER", "FATTURA", "A", "VOSTRO", "CARICO", "INCASSO", "BONIFICO", "CIRCUITO", "VISA", "MASTERCARD", "PRESSO", "TRANSAZIONE", "OPERAZIONE", "N", "NR", "SRL", "SPA", "SNC", "SAS", "E"}
 
 
 def norm_desc(s):
@@ -209,7 +221,8 @@ def norm_desc(s):
 
 def merchant_key(desc):
     toks = [t for t in norm_desc(desc).split() if not t.isdigit() and t not in NOISE and len(t) > 1]
-    toks = [re.sub(r"\d+", "", t) or t for t in toks]
+    clean = [t for t in toks if not re.search(r"\d", t)]
+    toks = clean if len(clean) >= 2 else [re.sub(r"\d+", "", t) or t for t in toks]
     return " ".join(toks[:2])
 
 
@@ -231,7 +244,7 @@ DEFAULT_RULES = {
 
 IGNORE = "__ignora__"
 # Addebiti cumulativi di carta sul conto: il dettaglio sta nell'estratto della carta, quindi non vanno contati due volte.
-DEFAULT_IGNORE = ["AMERICAN EXP", "AMERICANEXP", "AMEX", "AMEXCO", "AM EX"]
+DEFAULT_IGNORE = ["PRELIEVO DA POCKET", "ACCREDITA EUR", "CONVERSIONE IN", "CAMBIA VALUTA", "AMERICAN EXP", "AMERICANEXP", "AMEX", "AMEXCO", "AM EX"]
 
 
 def _hit(padded, kw):
@@ -272,26 +285,38 @@ def extract(name, raw, sign=None):
         d = parse_date(get(cols["date"]), order)
         if not d:
             continue
-        desc = " ".join(str(get(cols["desc"])).split()) if cols["desc"] is not None else ""
+        stv = str(get(cols.get("state"))).upper()
+        if stv and any(b in stv for b in BAD_STATE):
+            continue
+        prv = str(get(cols.get("prod"))).upper()
+        if prv and any(b in prv for b in SKIP_PROD):
+            continue
+        fee = abs(parse_amount(get(cols.get("fee"))) or 0)
+        parts = []
+        for ci in (cols.get("descs") or ([cols["desc"]] if cols["desc"] is not None else [])):
+            t = " ".join(str(get(ci)).split())
+            if t and t not in parts and not any(t in p for p in parts):
+                parts.append(t)
+        desc = " ".join(parts)
         if cols["amount"] is not None:
             a = parse_amount(get(cols["amount"]))
             if a is None or a == 0:
                 continue
-            parsed.append([d, desc, a, None])
+            parsed.append([d, desc, a, None, fee])
         else:
             deb, cre = parse_amount(get(cols["debit"])), parse_amount(get(cols["credit"]))
             if deb:
-                parsed.append([d, desc, abs(deb), "U"])
+                parsed.append([d, desc, abs(deb), "U", 0])
             elif cre:
-                parsed.append([d, desc, abs(cre), "E"])
+                parsed.append([d, desc, abs(cre), "E", 0])
     if sign not in ("neg", "pos"):
         signed = [p for p in parsed if p[3] is None]
         sign = "neg" if sum(1 for p in signed if p[2] < 0) > sum(1 for p in signed if p[2] > 0) else "pos"
     out, seen = [], {}
-    for d, desc, a, kind in parsed:
+    for d, desc, a, kind, fee in parsed:
         if kind is None:
             kind = ("U" if a < 0 else "E") if sign == "neg" else ("U" if a > 0 else "E")
-        cents = int(round(abs(a) * 100))
+        cents = int(round((abs(a) + (fee if kind == "U" else 0)) * 100))
         base = "%s|%d|%s|%s" % (d, cents, kind, norm_desc(desc))
         seen[base] = seen.get(base, 0) + 1
         out.append(dict(date=d, desc=desc, amount=cents / 100, kind=kind,
