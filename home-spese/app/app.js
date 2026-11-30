@@ -146,13 +146,17 @@ function drawMonth(){
   var ul=$("list");ul.textContent="";
   $("empty").hidden=rows.length>0;
   $("empty").textContent=mode==="year"?"Nessuna spesa in questo anno.":"Nessuna spesa in questo mese. Inserisci la prima qui sopra.";
-  rows.forEach(function(e){
-    var sm=el("small",{text:(e.date>cur?"Prevista · ":"")+dlabel(e.date)+(e.pay?" · "+e.pay:"")+(e.note?" · "+e.note:"")});
-    var del=el("button",{type:"button","class":sureId===e.id?"sure":"",text:sureId===e.id?"Tocca ancora per eliminare":"Elimina"});
-    del.onclick=function(){remove(e.id)};
-    var ed=el("button",{type:"button",text:"Modifica"});ed.onclick=function(){startEdit(e)};
-    ul.append(el("li",{"class":"item"},el("div",{"class":"what"},el("span",{text:e.cat}),sm),el("div",{"class":"amt num",text:eur(e.amount)}),el("div",{"class":"acts"},ed,del)));
-  });
+  rows.forEach(function(e){ul.append(itemLi(e,cur))});
+  var top=rows.slice().sort(function(a,b){return b.amount-a.amount}).slice(0,8),tl=$("toplist");tl.textContent="";
+  $("top-wrap").hidden=!top.length;
+  top.forEach(function(e){tl.append(itemLi(e,cur))});
+}
+function itemLi(e,cur){
+  var sm=el("small",{text:(e.date>cur?"Prevista · ":"")+dlabel(e.date)+(e.pay?" · "+e.pay:"")+(e.note?" · "+e.note:"")});
+  var del=el("button",{type:"button","class":sureId===e.id?"sure":"",text:sureId===e.id?"Tocca ancora per eliminare":"Elimina"});
+  del.onclick=function(){remove(e.id)};
+  var ed=el("button",{type:"button",text:"Modifica"});ed.onclick=function(){startEdit(e)};
+  return el("li",{"class":"item"},el("div",{"class":"what"},el("span",{text:e.cat}),sm),el("div",{"class":"amt num",text:eur(e.amount)}),el("div",{"class":"acts"},ed,del));
 }
 function drawAll(){fillLists();drawForm();drawMonth();$("status").textContent=S.entries.length?"Salvate "+S.entries.length+(S.entries.length===1?" spesa":" spese"):"Ancora nessuna spesa registrata"}
 
@@ -206,7 +210,23 @@ $("f").addEventListener("submit",async function(ev){
 });
 
 /* ---------- regole e password ---------- */
-function drawRules(){
+var undoId="",undoTimer=null;
+function drawImports(){
+  var ul=$("imports");ul.textContent="";
+  var list=S.imports||[];
+  $("imports-empty").hidden=list.length>0;
+  list.forEach(function(g){
+    var when=g.ts?new Date(g.ts).toLocaleDateString("it-IT",{day:"numeric",month:"short",year:"numeric"}):"";
+    var b=el("button",{type:"button","class":undoId===g.id?"sure":"",text:undoId===g.id?"Tocca ancora per annullare":"Annulla importazione"});
+    b.onclick=async function(){
+      if(undoId!==g.id){undoId=g.id;clearTimeout(undoTimer);undoTimer=setTimeout(function(){undoId="";drawImports()},4000);drawImports();return}
+      undoId="";
+      try{S=await api("/api/import/undo",{id:g.id});drawAll();drawImports()}catch(e){say("imports-msg",e.message,"err")}
+    };
+    ul.append(el("li",{"class":"rule"},el("span",{text:(g.name||"Importazione")+" · "+(when?when+" · ":"")+g.count+(g.count===1?" spesa":" spese")+" · "+eur(g.total)+(g.pay?" · "+g.pay:"")}),b));
+  });
+}
+function drawRules(){drawImports();
   var ul=$("rules");ul.textContent="";
   $("rules-empty").hidden=S.rules.length>0;
   S.rules.slice().sort(function(a,b){return a.match<b.match?-1:1}).forEach(function(r){
@@ -254,7 +274,8 @@ function impVisible(){
 }
 function impDraw(){
   var vis=impVisible(),y=$("imp-year").value;
-  var cred=IM.rows.filter(function(r){return r.kind==="E"&&(y==="all"||r.date.slice(0,4)===y)}).length;
+  var credRows=IM.rows.filter(function(r){return r.kind==="E"&&(y==="all"||r.date.slice(0,4)===y)});
+  var cred=credRows.length;IM.credTot=credRows.reduce(function(s,r){return s+r.amount},0);
   var dups=vis.filter(function(r){return r.dup}).length;
   var ul=$("imp-list");ul.textContent="";
   vis.sort(function(a,b){
@@ -289,7 +310,7 @@ function impSummary(){
   var vis=IM.vis,chosen=vis.filter(function(r){return !r.dup&&!r.ign&&r.chk}),todo=chosen.filter(function(r){return !r.val.trim()}).length;
   var nign=vis.filter(function(r){return r.ign&&!r.dup}).length,newIgn=vis.filter(function(r){return r.ignNew});
   var tot=chosen.reduce(function(s,r){return s+r.amount},0);
-  $("imp-sum").textContent=vis.length+" spese nel file"+(IM.dups?" · "+IM.dups+" già presenti":"")+(nign?" · "+nign+" ignorate":"")+(IM.cred?" · "+IM.cred+" accrediti ignorati":"")+" · da classificare: "+todo;
+  $("imp-sum").textContent=vis.length+" spese nel file"+(IM.dups?" · "+IM.dups+" già presenti":"")+(nign?" · "+nign+" ignorate":"")+(IM.cred?" · "+IM.cred+" accrediti ignorati ("+eur(IM.credTot)+")":"")+" · da classificare: "+todo;
   var b=$("imp-go");b.disabled=(!chosen.length&&!newIgn.length)||todo>0;
   b.textContent=todo>0?"Classifica ancora "+todo+(todo===1?" spesa":" spese"):chosen.length?"Importa "+chosen.length+(chosen.length===1?" spesa":" spese")+" ("+eur(tot)+")":newIgn.length?"Salva la regola «ignora»":"Niente da importare";
 }
@@ -301,7 +322,7 @@ $("imp-go").onclick=async function(){
   var rows=IM.vis.filter(function(r){return !r.dup&&!r.ign&&r.chk}).map(function(r){return {date:r.date,amount:r.amount,desc:r.desc,h:r.h,cat:r.val.trim(),remember:rem&&(r.manual||!r.cat)}});
   $("imp-go").disabled=true;say("imp-msg2","Importo…");
   try{
-    var r=await api("/api/import/commit",{pay:pm,rows:rows,ignore:ignore});
+    var r=await api("/api/import/commit",{pay:pm,rows:rows,ignore:ignore,name:IM.name});
     S=r;lastSet("spese-pay",pm);
     var last=rows.map(function(x){return x.date}).sort().pop();if(last)month=last.slice(0,7);
     IM=null;$("imp-file").value="";$("imp-prev").hidden=true;say("imp-msg2","");

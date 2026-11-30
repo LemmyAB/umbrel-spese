@@ -85,9 +85,28 @@ def clean_entry(b, keep=None):
     return dict(date=d.isoformat(), amount=amount, cat=cat, pay=pay, note=str(b.get("note") or "").strip()[:120])
 
 
+def imports_info():
+    """Gruppi di spese importate, con totale reale, per poter annullare una importazione sbagliata."""
+    meta = {m["id"]: m for m in V.data.get("imports", [])}
+    groups = {}
+    for e in V.data["entries"]:
+        if e.get("src") != "import":
+            continue
+        k = e.get("batch") or "__old__"
+        g = groups.setdefault(k, dict(id=k, name="", ts=0, pay=e.get("pay", ""), count=0, total=0.0))
+        g["count"] += 1
+        g["total"] = round(g["total"] + e["amount"], 2)
+        if k in meta:
+            g["name"], g["ts"] = meta[k].get("name", ""), meta[k].get("ts", 0)
+    for g in groups.values():
+        if g["id"] == "__old__":
+            g["name"] = "Importazioni precedenti"
+    return sorted(groups.values(), key=lambda g: -g["ts"])
+
+
 def state():
     cats, pays = lists()
-    return dict(entries=V.data["entries"], rules=V.data["rules"], cats=cats, pays=pays)
+    return dict(entries=V.data["entries"], rules=V.data["rules"], cats=cats, pays=pays, imports=imports_info())
 
 
 class H(BaseHTTPRequestHandler):
@@ -279,6 +298,15 @@ class H(BaseHTTPRequestHandler):
             except ValueError as e:
                 raise Bad(str(e))
             return {"ok": True}
+        if path == "/api/import/undo":
+            k = str(b.get("id") or "")
+            keep = [e for e in d["entries"] if not (e.get("src") == "import" and (e.get("batch") or "__old__") == k)]
+            if len(keep) == len(d["entries"]):
+                raise Bad("Importazione non trovata.", 404)
+            d["entries"] = keep
+            d["imports"] = [m for m in d.get("imports", []) if m["id"] != k]
+            V.save()
+            return state()
         if path == "/api/import/parse":
             try:
                 raw = base64.b64decode(str(b.get("b64") or ""), validate=False)
@@ -299,6 +327,7 @@ class H(BaseHTTPRequestHandler):
             have = {e.get("h") for e in d["entries"] if e.get("h")}
             added = skipped = 0
             new_entries, new_rules = [], []
+            batch = secrets.token_hex(4)
             for it in items:
                 h = str(it.get("h") or "")
                 if not re.fullmatch(r"[0-9a-f]{16}", h) or h in have:
@@ -306,7 +335,7 @@ class H(BaseHTTPRequestHandler):
                     continue
                 e = clean_entry(dict(date=it.get("date"), amount=it.get("amount"), cat=it.get("cat"), pay=b.get("pay"),
                                      note=it.get("desc")))
-                e.update(id=secrets.token_hex(6), ts=int(time.time() * 1000), h=h, src="import")
+                e.update(id=secrets.token_hex(6), ts=int(time.time() * 1000), h=h, src="import", batch=batch)
                 new_entries.append(e)
                 have.add(h)
                 if it.get("remember"):
@@ -324,6 +353,9 @@ class H(BaseHTTPRequestHandler):
                     new_rules.append(dict(match=key, cat=importer.IGNORE))
             d["entries"].extend(new_entries)
             d["rules"].extend(new_rules)
+            if new_entries:
+                d.setdefault("imports", []).append(dict(id=batch, ts=int(time.time() * 1000), name=str(b.get("name") or "")[:80],
+                                                        pay=new_entries[0]["pay"], count=len(new_entries)))
             V.save()
             st = state()
             st.update(added=added, skipped=skipped)

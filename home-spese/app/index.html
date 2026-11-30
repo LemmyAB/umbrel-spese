@@ -89,6 +89,10 @@
         <div class="bars" id="bars"></div>
         <h2 class="sect">Per modalità di pagamento</h2>
         <div class="bars" id="paybars"></div>
+        <div id="top-wrap" hidden>
+          <h2 class="sect">Spese più alte</h2>
+          <ul id="toplist"></ul>
+        </div>
         <div id="yearonly" hidden>
           <h2 class="sect">Mese per mese</h2>
           <div class="mlist" id="mlist"></div>
@@ -137,6 +141,13 @@
     </div>
 
     <div id="v-altro" class="view" hidden>
+      <section class="card" aria-labelledby="h-imps">
+        <h2 id="h-imps">Importazioni fatte</h2>
+        <p class="sub">Se un file è stato importato male (per esempio con il segno sbagliato), annulla quell'importazione: le sue spese vengono tolte e puoi rifarla.</p>
+        <ul id="imports"></ul>
+        <p class="empty" id="imports-empty" hidden>Nessuna importazione.</p>
+        <p class="msg" id="imports-msg" role="status" aria-live="polite"></p>
+      </section>
       <section class="card" aria-labelledby="h-rules">
         <h2 id="h-rules">Categorie ricordate</h2>
         <p class="sub">Quando importi un estratto, un esercente con una regola prende subito la categoria. Elimina una regola se è sbagliata.</p>

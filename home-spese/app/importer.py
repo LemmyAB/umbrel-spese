@@ -231,7 +231,7 @@ DEFAULT_RULES = {
 
 IGNORE = "__ignora__"
 # Addebiti cumulativi di carta sul conto: il dettaglio sta nell'estratto della carta, quindi non vanno contati due volte.
-DEFAULT_IGNORE = ["AMERICAN EXPRESS", "AMERICANEXPRESS", "AMEX", "AM EX"]
+DEFAULT_IGNORE = ["AMERICAN EXP", "AMERICANEXP", "AMEX", "AMEXCO", "AM EX"]
 
 
 def _hit(padded, kw):
