@@ -89,6 +89,11 @@ $("f-wallet").addEventListener("submit",async function(ev){
   try{D=await api("/api/wallet/add",{name:$("w-name").value,key:$("w-key").value});$("w-name").value=$("w-key").value="";say("m-wallet","Aggiunto. La prima scansione può durare qualche minuto.","ok");render()}
   catch(e){say("m-wallet",e.message,"err")}
 });
+$("f-bulk").addEventListener("submit",async function(ev){
+  ev.preventDefault();say("m-bulk","");
+  try{D=await api("/api/wallet/bulk",{text:$("w-bulk").value});$("w-bulk").value="";say("m-bulk",D.info,"ok");render()}
+  catch(e){say("m-bulk",e.message,"err")}
+});
 $("f-tg").addEventListener("submit",async function(ev){
   ev.preventDefault();say("m-tg","");
   try{D=await api("/api/tg/token",{token:$("t-token").value});$("t-token").value="";say("m-tg","Bot salvato.","ok");render()}
@@ -110,5 +115,6 @@ $("f-pass").addEventListener("submit",async function(ev){
   try{await api("/api/password",{old:$("p-old").value,new:$("p-new").value});$("p-old").value=$("p-new").value="";say("m-other","Password cambiata.","ok")}
   catch(e){say("m-other",e.message,"err")}
 });
+$("show-secrets").addEventListener("change",function(){["n-pass","t-token"].forEach(function(id){$(id).classList.toggle("show",$("show-secrets").checked)})});
 boot().catch(function(){showGate("locked")});
 })();

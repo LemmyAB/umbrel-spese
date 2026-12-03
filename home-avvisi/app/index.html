@@ -53,8 +53,9 @@
         </div>
         <div class="row">
           <div><label for="n-user">Utente RPC (anche vuoto)</label><input id="n-user" type="text" autocapitalize="off" autocorrect="off"></div>
-          <div><label for="n-pass">Password RPC</label><input id="n-pass" type="password" autocomplete="new-password"></div>
+          <div><label for="n-pass">Password RPC</label><input id="n-pass" class="secret" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true"></div>
         </div>
+        <label class="check"><input type="checkbox" id="show-secrets"> Mostra password e codici mentre li scrivo</label>
         <button class="primary" type="submit">Salva e prova il collegamento</button>
         <p class="msg" id="m-node" role="status" aria-live="polite"></p>
       </form>
@@ -69,6 +70,11 @@
         <button class="primary" type="submit">Aggiungi wallet</button>
         <p class="msg" id="m-wallet" role="status" aria-live="polite"></p>
       </form>
+      <form id="f-bulk" autocomplete="off">
+        <div><label for="w-bulk">Oppure incollane molte: una per riga, «nome chiave»</label><textarea id="w-bulk" rows="4" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true"></textarea></div>
+        <button class="btn" type="submit">Aggiungi tutti</button>
+        <p class="msg" id="m-bulk" role="status" aria-live="polite"></p>
+      </form>
       <p class="sub">Solo chiavi pubbliche: non possono spendere. Le chiavi private vengono rifiutate.</p>
     </section>
 
@@ -76,7 +82,7 @@
       <h2>Telegram</h2>
       <p class="sub" id="tg-state"></p>
       <form id="f-tg" autocomplete="off">
-        <div><label for="t-token">Codice del bot (da @BotFather)</label><input id="t-token" type="password" autocomplete="new-password" placeholder="123456789:AA…"></div>
+        <div><label for="t-token">Codice del bot (da @BotFather)</label><input id="t-token" class="secret" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="123456789:AA…"></div>
         <button class="btn" type="submit">Salva il codice del bot</button>
       </form>
       <div class="stack mt">

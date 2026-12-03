@@ -43,7 +43,9 @@ class Watcher:
                            checked=None, last_alert=None)
         self.addrs, self.addr_keys = {}, None
         self.down_since, self.down_sent = None, False
-        self.lock = threading.RLock()
+        self.lock = threading.RLock()      # solo per modifiche rapide ai dati (mai durante chiamate lunghe al nodo)
+        self.run = threading.Lock()        # un solo giro di controllo alla volta
+        self.gen = 0                       # cambia quando i wallet cambiano: scarta una scansione ormai superata
 
     # ---- invio ----
     def send(self, text):
@@ -55,10 +57,10 @@ class Watcher:
         tg_call(tg["token"], "sendMessage", dict(chat_id=tg["chat"], text=text))
 
     def alert(self, text):
-        st = self.V.data["state"]
         self.send(text)
-        st["last_alert"] = dict(ts=int(self.now()), text=text.split("\n")[0])
-        self.status["last_alert"] = st["last_alert"]
+        with self.lock:
+            self.V.data["state"]["last_alert"] = dict(ts=int(self.now()), text=text.split("\n")[0])
+            self.status["last_alert"] = self.V.data["state"]["last_alert"]
 
     # ---- nodo e indirizzi ----
     def node(self):
@@ -66,22 +68,26 @@ class Watcher:
         return nodeapi.Node(c["host"], c["port"], c["user"], c["password"], c.get("scheme", "http")) if c else None
 
     def refresh_addrs(self, node):
-        keys = tuple(w["key"] for w in self.V.data["wallets"])
+        wallets = list(self.V.data["wallets"])
+        keys = tuple(w["key"] for w in wallets)
         if keys == self.addr_keys:
             return
         out = {}
-        for w in self.V.data["wallets"]:
+        for w in wallets:
             for a, (s, ch, i) in nodeapi.derive(node, w["key"]).items():
                 out.setdefault(a, (s, ch, i, w["name"]))
         self.addrs, self.addr_keys = out, keys
 
     def initial_scan(self, node):
         st = self.V.data["state"]
+        gen = self.gen
         self.status.update(state="scansione iniziale", detail="Scansione dei tuoi indirizzi sul nodo: puo durare qualche minuto.")
         objs = []
         for w in self.V.data["wallets"]:
             objs += nodeapi.scan_objects(node, w["key"])
         res = node.rpc("scantxoutset", ["start", objs], timeout=3600)
+        if gen != self.gen:
+            return
         if not res.get("success"):
             raise RuntimeError("Scansione non riuscita (ne e in corso un'altra?): riprovo.")
         utxos = {}
@@ -90,14 +96,21 @@ class Watcher:
             ws = self.V.data["wallets"]
             name = self.addrs[a][3] if a in self.addrs else (ws[0]["name"] if len(ws) == 1 else "")
             utxos["%s:%s" % (u["txid"], u["vout"])] = [float(u["amount"]), a or "?", name]
-        st["utxos"], st["height"] = utxos, int(res["height"])
-        st.setdefault("alerted", [])
-        self.V.save()
+        with self.lock:
+            if gen != self.gen:                  # nel frattempo i wallet sono cambiati: questa scansione non vale piu
+                return
+            st["utxos"], st["height"] = utxos, int(res["height"])
+            st.setdefault("alerted", [])
+            self.V.save()
 
     # ---- un giro di controllo ----
     def tick(self):
-        with self.lock:
+        if not self.run.acquire(blocking=False):      # un giro e gia in corso (magari la scansione iniziale)
+            return
+        try:
             return self._tick()
+        finally:
+            self.run.release()
 
     def _tick(self):
         V = self.V
@@ -127,6 +140,8 @@ class Watcher:
             self.refresh_addrs(node)
             if st.get("height") is None or "utxos" not in st:
                 self.initial_scan(node)
+                if st.get("height") is None or "utxos" not in st:
+                    return                       # scansione scartata: si rifa al prossimo giro
             self.blocks(node, tip)
             self.mempool(node)
         except RuntimeError as e:
@@ -162,10 +177,12 @@ class Watcher:
             return
         if tip - last > MAX_CATCHUP:
             self.send("⚠️ Bitcoin: gli avvisi sono rimasti fermi per %d blocchi: rifaccio la scansione completa." % (tip - last))
-            st.pop("utxos", None)
-            st["height"] = None
+            with self.lock:
+                st.pop("utxos", None)
+                st["height"] = None
             self.initial_scan(node)
             return
+        gen = self.gen
         for h in range(last + 1, tip + 1):
             blk = node.rpc("getblock", [node.rpc("getblockhash", [h]), 3], timeout=300)
             spends, recv = nodeapi.analyze_block(blk, self.addrs)
@@ -173,18 +190,24 @@ class Watcher:
             for ev in spends:
                 if ev["txid"] not in alerted:
                     self.alert(msg_spend(ev, "confermata nel blocco %d" % h))
-                    alerted.append(ev["txid"])
-                for op in ev["outpoints"]:
-                    st["utxos"].pop(op, None)
-            for op, (val, a) in recv.items():
-                st["utxos"][op] = [val, a, self.addrs[a][3]]
-            del alerted[:-KEEP_ALERTED]
-            st["height"] = h
-            self.V.save()
+                    with self.lock:
+                        alerted.append(ev["txid"])
+            with self.lock:
+                if gen != self.gen or "utxos" not in st:
+                    return                       # wallet cambiati durante il giro: si riparte
+                for ev in spends:
+                    for op in ev["outpoints"]:
+                        st["utxos"].pop(op, None)
+                for op, (val, a) in recv.items():
+                    st["utxos"][op] = [val, a, self.addrs[a][3]]
+                del alerted[:-KEEP_ALERTED]
+                st["height"] = h
+                self.V.save()
 
     def mempool(self, node):
         st = self.V.data["state"]
-        ut = st.get("utxos") or {}
+        with self.lock:
+            ut = dict(st.get("utxos") or {})
         if not ut:
             self.status["mempool"] = "ok"
             return
@@ -217,17 +240,26 @@ class Watcher:
                     back += float(o["value"])
             ev = dict(txid=txid, wallet=", ".join(sorted(n for n in names if n)), speso=speso, ritorno=round(back, 8))
             self.alert(msg_spend(ev, "in attesa di conferma"))
-            alerted.append(txid)
-            del alerted[:-KEEP_ALERTED]
-            self.V.save()
+            with self.lock:
+                alerted.append(txid)
+                del alerted[:-KEEP_ALERTED]
+                self.V.save()
 
     def rescan(self):
+        """Rifai la scansione (wallet aggiunti o tolti): non aspetta mai il giro in corso."""
         with self.lock:
+            self.gen += 1
             st = self.V.data["state"]
             st.pop("utxos", None)
             st["height"] = None
             self.addr_keys = None
             self.V.save()
+        try:                                       # se sta girando la scansione vecchia, la interrompe: si riparte subito
+            n = self.node()
+            if n:
+                n.rpc("scantxoutset", ["abort"], timeout=10)
+        except Exception:
+            pass
 
     def loop(self):
         while True:

@@ -254,6 +254,32 @@ class H(BaseHTTPRequestHandler):
             W.rescan()
             kick()
             return state()
+        if path == "/api/wallet/bulk":
+            lines = [l.strip() for l in str(b.get("text") or "").splitlines() if l.strip() and not l.strip().startswith("#")]
+            if not lines or len(lines) > 100:
+                raise Bad("Incolla da 1 a 100 righe, una per wallet: nome, uno spazio o una tabulazione, poi la chiave.")
+            added, skipped, errors = 0, 0, []
+            with W.lock:
+                for l in lines:
+                    parts = l.rsplit(None, 1)
+                    if len(parts) != 2:
+                        errors.append("riga senza nome o senza chiave"); continue
+                    name, key = " ".join(parts[0].split())[:40], parts[1].strip()
+                    try:
+                        nodeapi.parse_key(key)
+                    except ValueError as e:
+                        errors.append("%s: %s" % (name, e)); continue
+                    if any(w["name"].lower() == name.lower() or w["key"] == key for w in d["wallets"]):
+                        skipped += 1; continue
+                    d["wallets"].append(dict(name=name, key=key)); added += 1
+                if added:
+                    V.save()
+            if added:
+                W.rescan()
+                kick()
+            r = state()
+            r["info"] = "Aggiunti %d wallet, %d gia presenti." % (added, skipped) + ((" Rifiutati: " + "; ".join(errors[:5])) if errors else "")
+            return r
         if path == "/api/wallet/delete":
             with W.lock:
                 d["wallets"] = [w for w in d["wallets"] if w["name"] != str(b.get("name"))]
