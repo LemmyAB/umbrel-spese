@@ -2,7 +2,7 @@ manifestVersion: 1
 id: home-avvisi
 category: finance
 name: Avvisi BTC
-version: "1.0.0"
+version: "1.0.1"
 tagline: Un messaggio su Telegram se un tuo indirizzo bitcoin spende
 description: >-
   Controlla in continuo, sul tuo nodo Bitcoin Core, gli indirizzi derivati dalle tue chiavi
@@ -26,4 +26,4 @@ defaultUsername: ""
 defaultPassword: ""
 submitter: Home
 submission: ""
-releaseNotes: "Prima versione."
+releaseNotes: "L'utente RPC puo restare vuoto."
