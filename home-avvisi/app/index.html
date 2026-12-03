@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Avvisi BTC</title>
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3f5f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101614" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Avvisi BTC">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" href="/icon-180.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <header class="top">
+    <h1>Avvisi BTC</h1>
+    <p class="sub" id="status"></p>
+  </header>
+
+  <section class="card" id="gate" hidden>
+    <h2 id="gate-title">Sblocca</h2>
+    <form id="gate-form" autocomplete="on">
+      <p class="sub" id="gate-hint"></p>
+      <label for="pw">Password</label>
+      <input id="pw" type="password" autocomplete="current-password" required>
+      <div id="pw2-wrap" hidden>
+        <label for="pw2">Ripeti la password</label>
+        <input id="pw2" type="password" autocomplete="new-password">
+      </div>
+      <button class="primary" id="gate-btn" type="submit">Sblocca</button>
+      <p class="msg" id="gate-msg" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <div id="app" hidden>
+    <section class="card">
+      <h2>Stato</h2>
+      <p><span class="pill" id="st-pill">…</span></p>
+      <p class="sub" id="st-detail"></p>
+      <dl class="kv" id="st-list"></dl>
+    </section>
+
+    <section class="card">
+      <h2>Nodo Bitcoin</h2>
+      <form id="f-node" autocomplete="off">
+        <div class="row">
+          <div><label for="n-host">Indirizzo (Tailscale)</label><input id="n-host" type="text" placeholder="100.x.y.z o nome" autocapitalize="off" autocorrect="off"></div>
+          <div><label for="n-port">Porta RPC</label><input id="n-port" type="text" inputmode="numeric" value="8332"></div>
+        </div>
+        <div class="row">
+          <div><label for="n-user">Utente RPC</label><input id="n-user" type="text" autocapitalize="off" autocorrect="off"></div>
+          <div><label for="n-pass">Password RPC</label><input id="n-pass" type="password" autocomplete="new-password"></div>
+        </div>
+        <button class="primary" type="submit">Salva e prova il collegamento</button>
+        <p class="msg" id="m-node" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Wallet osservati</h2>
+      <div id="wallets"></div>
+      <form id="f-wallet" autocomplete="off">
+        <div><label for="w-name">Nome</label><input id="w-name" type="text" maxlength="40" placeholder="Es. Ledger"></div>
+        <div><label for="w-key">Chiave pubblica (xpub, ypub o zpub)</label><input id="w-key" type="text" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+        <button class="primary" type="submit">Aggiungi wallet</button>
+        <p class="msg" id="m-wallet" role="status" aria-live="polite"></p>
+      </form>
+      <p class="sub">Solo chiavi pubbliche: non possono spendere. Le chiavi private vengono rifiutate.</p>
+    </section>
+
+    <section class="card">
+      <h2>Telegram</h2>
+      <p class="sub" id="tg-state"></p>
+      <form id="f-tg" autocomplete="off">
+        <div><label for="t-token">Codice del bot (da @BotFather)</label><input id="t-token" type="password" autocomplete="new-password" placeholder="123456789:AA…"></div>
+        <button class="btn" type="submit">Salva il codice del bot</button>
+      </form>
+      <div class="stack mt">
+        <button class="btn" id="tg-chat" type="button">Collega la mia chat (dopo aver scritto /start al bot)</button>
+        <button class="btn" id="tg-test" type="button">Invia messaggio di prova</button>
+      </div>
+      <p class="msg" id="m-tg" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="card">
+      <h2>Altro</h2>
+      <div class="stack">
+        <button class="btn" id="rescan" type="button">Rifai la scansione dei wallet</button>
+        <form id="f-pass" autocomplete="off">
+          <div><label for="p-old">Password attuale</label><input id="p-old" type="password" autocomplete="current-password"></div>
+          <div><label for="p-new">Nuova password</label><input id="p-new" type="password" autocomplete="new-password"></div>
+          <button class="btn" type="submit">Cambia password</button>
+        </form>
+        <p class="msg" id="m-other" role="status" aria-live="polite"></p>
+        <button class="btn" id="lock" type="button">Blocca</button>
+      </div>
+      <p class="sub">Dopo ogni riavvio di Umbrel bisogna aprire l'app e inserire la password: finché è bloccata, gli avvisi non partono.</p>
+    </section>
+  </div>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: home-avvisi_web_1
+      APP_PORT: 8766
+      # L'app ha la sua password, che e anche la chiave di cifratura: niente secondo login.
+      PROXY_AUTH_ADD: "false"
+
+  web:
+    image: python:3.12-slim
+    restart: on-failure
+    stop_grace_period: 10s
+    working_dir: /app
+    environment:
+      PORT: "8766"
+      DATA_DIR: /data
+      PYTHONPATH: /data/deps
+      PYTHONDONTWRITEBYTECODE: "1"
+    # La libreria di cifratura si installa una volta sola e resta in /data/deps.
+    command:
+      - sh
+      - -c
+      - '[ -d /data/deps/cryptography ] || pip install --no-cache-dir --target /data/deps cryptography; exec python /app/server.py'
+    volumes:
+      - ${APP_DATA_DIR}/app:/app:ro
+      - ${APP_DATA_DIR}/data:/data

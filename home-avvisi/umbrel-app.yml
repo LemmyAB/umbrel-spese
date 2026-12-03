@@ -1,0 +1,29 @@
+manifestVersion: 1
+id: home-avvisi
+category: finance
+name: Avvisi BTC
+version: "1.0.0"
+tagline: Un messaggio su Telegram se un tuo indirizzo bitcoin spende
+description: >-
+  Controlla in continuo, sul tuo nodo Bitcoin Core, gli indirizzi derivati dalle tue chiavi
+  pubbliche (xpub, ypub, zpub). Se uno di quegli indirizzi spende, ti scrive su Telegram
+  subito, appena la transazione compare nella mempool, con importo, resto e ID della transazione.
+  Ti avvisa anche se il nodo non e raggiungibile.
+
+
+  Non usa mai chiavi private. Chiavi pubbliche, accesso al nodo e codice del bot sono salvati
+  in un solo file cifrato (AES-256 con la tua password). La password si digita dopo ogni
+  riavvio e non viene salvata: finche l'app e bloccata gli avvisi non partono.
+developer: Home
+website: ""
+dependencies: []
+repo: ""
+support: ""
+port: 8766
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+submitter: Home
+submission: ""
+releaseNotes: "Prima versione."
