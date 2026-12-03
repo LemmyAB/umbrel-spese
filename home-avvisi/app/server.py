@@ -218,11 +218,13 @@ class H(BaseHTTPRequestHandler):
                 port = int(b.get("port") or 8332)
             except (TypeError, ValueError):
                 raise Bad("Porta non valida.")
-            if not 1 <= port <= 65535 or not user:
-                raise Bad("Servono porta e utente RPC.")
+            if not 1 <= port <= 65535:
+                raise Bad("Porta non valida.")
             pw = str(b.get("password") or "") or (d.get("node") or {}).get("password", "")
             if not pw:
                 raise Bad("Serve la password RPC.")
+            if len(user) > 100 or ":" in user:
+                raise Bad("Utente RPC non valido (puo restare vuoto se nel nodo c'e solo la password).")
             node = nodeapi.Node(host, port, user, pw, scheme, timeout=20)
             try:
                 info = node.rpc("getblockchaininfo")
