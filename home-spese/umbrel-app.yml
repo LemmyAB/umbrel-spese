@@ -2,7 +2,7 @@ manifestVersion: 1
 id: home-spese
 category: finance
 name: Spese
-version: "1.0.7"
+version: "1.0.9"
 tagline: Le tue spese, cifrate, dal telefono
 description: >-
   Tracker di spese personale. Registri importo, categoria, modalità di pagamento e data,
@@ -26,4 +26,4 @@ defaultUsername: ""
 defaultPassword: ""
 submitter: Home
 submission: ""
-releaseNotes: "Elenco delle importazioni con annullamento, spese più alte nel riepilogo, totale degli accrediti ignorati."
+releaseNotes: "Nuova scheda Unisci categorie in Altro: tocchi due categorie simili e le unisci."
