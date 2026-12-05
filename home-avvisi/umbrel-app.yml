@@ -1,29 +1,29 @@
 manifestVersion: 1
-id: home-spese
+id: home-avvisi
 category: finance
-name: Spese
-version: "1.0.9"
-tagline: Le tue spese, cifrate, dal telefono
+name: Avvisi BTC
+version: "1.0.4"
+tagline: Un messaggio su Telegram se un tuo indirizzo bitcoin spende
 description: >-
-  Tracker di spese personale. Registri importo, categoria, modalità di pagamento e data,
-  anche per spese previste nei mesi futuri, e vedi i riepiloghi per mese e per anno.
-  Puoi importare gli estratti conto della carta (CSV o Excel) e classificare le spese;
-  le scelte vengono ricordate.
+  Controlla in continuo, sul tuo nodo Bitcoin Core, gli indirizzi derivati dalle tue chiavi
+  pubbliche (xpub, ypub, zpub). Se uno di quegli indirizzi spende, ti scrive su Telegram
+  subito, appena la transazione compare nella mempool, con importo, resto e ID della transazione.
+  Ti avvisa anche se il nodo non e raggiungibile.
 
 
-  I dati sono salvati in un solo file cifrato (AES-256 con la tua password). La password
-  si digita al primo accesso dopo ogni riavvio e non viene salvata da nessuna parte.
-  Se la perdi, i dati non sono recuperabili.
+  Non usa mai chiavi private. Chiavi pubbliche, accesso al nodo e codice del bot sono salvati
+  in un solo file cifrato (AES-256 con la tua password). La password si digita dopo ogni
+  riavvio e non viene salvata: finche l'app e bloccata gli avvisi non partono.
 developer: Home
 website: ""
 dependencies: []
 repo: ""
 support: ""
-port: 8765
+port: 8766
 gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
 submitter: Home
 submission: ""
-releaseNotes: "Nuova scheda Unisci categorie in Altro: tocchi due categorie simili e le unisci."
+releaseNotes: "Corretto: aggiungere wallet durante la scansione iniziale non resta più bloccato. Inserimento multiplo dei wallet."
