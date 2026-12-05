@@ -48,7 +48,8 @@ def canon(name, existing, maxlen):
 
 def lists():
     ents = V.data["entries"]
-    cats, pays = list(store.BASE_CATS), list(store.BASE_PAYS)
+    hidden = {h.lower() for h in V.data.get("hidden_cats", [])}
+    cats, pays = [c for c in store.BASE_CATS if c.lower() not in hidden], list(store.BASE_PAYS)
     for e in ents:
         for lst, k in ((cats, "cat"), (pays, "pay")):
             if e.get(k) and e[k].lower() not in [x.lower() for x in lst]:
@@ -285,6 +286,30 @@ class H(BaseHTTPRequestHandler):
                 old.update(new)
             V.save()
             return state()
+        if path == "/api/cat/merge":
+            cats, _ = lists()
+            src = canon(b.get("from"), cats, 60)
+            dst = canon(b.get("to"), cats, 60)
+            if not src or not dst or src.lower() not in [c.lower() for c in cats] or dst.lower() not in [c.lower() for c in cats]:
+                raise Bad("Categoria non trovata.", 404)
+            if src.lower() == dst.lower():
+                raise Bad("Scegli due categorie diverse.")
+            n = 0
+            for e in d["entries"]:
+                if e.get("cat", "").lower() == src.lower():
+                    e["cat"] = dst
+                    n += 1
+            for r in d["rules"]:
+                if r["cat"].lower() == src.lower():
+                    r["cat"] = dst
+            hid = [h for h in d.get("hidden_cats", []) if h.lower() != dst.lower()]
+            if src.lower() in [c.lower() for c in store.BASE_CATS]:
+                hid.append(src)
+            d["hidden_cats"] = hid
+            V.save()
+            out = state()
+            out["merged"] = n
+            return out
         if path == "/api/rule/delete":
             m = str(b.get("match") or "")
             d["rules"] = [r for r in d["rules"] if r["match"] != m]

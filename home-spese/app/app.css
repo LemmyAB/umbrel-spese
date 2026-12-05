@@ -100,3 +100,5 @@ li.rule button{font:500 13px system-ui,sans-serif;color:var(--muted);background:
 button.link{justify-self:start;background:none;border:0;color:var(--muted);font:500 13px system-ui,sans-serif;padding:2px 0;cursor:pointer;text-align:left;min-height:32px;text-decoration:underline}
 li.rule button.sure{color:var(--bad);font-weight:600}
 li.rule span{min-width:0;overflow-wrap:anywhere}
+
+.btn.sure{color:var(--bad);font-weight:600}
