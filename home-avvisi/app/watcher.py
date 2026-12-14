@@ -8,7 +8,7 @@ import urllib.request
 import nodeapi
 
 TICK = 20                  # secondi tra un controllo e l'altro
-MAX_CATCHUP = 2000         # blocchi arretrati controllati dopo uno spegnimento
+CATCHUP_RESCAN = 40          # oltre tanti blocchi arretrati non li scarico uno a uno (anche 10 MB l'uno): rifaccio la scansione e confronto
 DOWN_ALERT = 600           # nodo irraggiungibile da tanti secondi -> avviso
 KEEP_ALERTED = 300
 
@@ -27,11 +27,12 @@ def tg_call(token, method, params=None, timeout=20):
 
 
 def msg_spend(ev, where):
-    net = round(ev["speso"] - ev["ritorno"], 8)
-    return ("⚠️ Bitcoin: un indirizzo del wallet «%s» sta SPENDENDO (%s).\n"
-            "Usciti dagli indirizzi: %.8f BTC, tornati ai tuoi indirizzi (resto): %.8f BTC, uscita netta: %.8f BTC.\n"
-            "Transazione: %s\nSe non sei stato tu, muovi subito i fondi rimasti."
-            % (ev["wallet"] or "?", where, ev["speso"], ev["ritorno"], net, ev["txid"]))
+    """Messaggio di avviso senza dettagli sensibili (niente nome del wallet, importi o ID di transazione): solo le ultime
+    cifre dell'indirizzo che ha speso, per riconoscerlo. I dettagli li guardi tu, sul tuo wallet o sul tuo nodo."""
+    ends = ", ".join("…" + a[-6:] for a in ev.get("indirizzi", []) if a and a != "?") or "…"
+    return ("⚠️ Bitcoin: un tuo indirizzo sta SPENDENDO (%s).\n"
+            "Indirizzo che finisce con: %s\n"
+            "Se non sei stato tu, muovi subito i fondi rimasti." % (where, ends))
 
 
 class Watcher:
@@ -142,6 +143,7 @@ class Watcher:
                 self.initial_scan(node)
                 if st.get("height") is None or "utxos" not in st:
                     return                       # scansione scartata: si rifa al prossimo giro
+            self.deliver_pending()
             self.blocks(node, tip)
             self.mempool(node)
         except RuntimeError as e:
@@ -175,16 +177,11 @@ class Watcher:
         last = st["height"]
         if tip <= last:
             return
-        if tip - last > MAX_CATCHUP:
-            self.send("⚠️ Bitcoin: gli avvisi sono rimasti fermi per %d blocchi: rifaccio la scansione completa." % (tip - last))
-            with self.lock:
-                st.pop("utxos", None)
-                st["height"] = None
-            self.initial_scan(node)
-            return
+        if tip - last > CATCHUP_RESCAN:
+            return self.catch_up_by_rescan(node, tip - last)
         gen = self.gen
         for h in range(last + 1, tip + 1):
-            blk = node.rpc("getblock", [node.rpc("getblockhash", [h]), 3], timeout=300)
+            blk = self.get_block(node, node.rpc("getblockhash", [h]))
             spends, recv = nodeapi.analyze_block(blk, self.addrs)
             alerted = st.setdefault("alerted", [])
             for ev in spends:
@@ -203,6 +200,49 @@ class Watcher:
                 del alerted[:-KEEP_ALERTED]
                 st["height"] = h
                 self.V.save()
+
+    def deliver_pending(self):
+        st = self.V.data["state"]
+        pend = st.get("pending_alert")
+        if pend:                                 # un avviso non consegnato (Telegram giu): riprovo prima di tutto
+            self.send(pend)
+            with self.lock:
+                st.pop("pending_alert", None)
+                self.V.save()
+
+    def get_block(self, node, bh, tries=4):
+        """Blocco completo; se la risposta (anche 10 MB) viene troncata si riprova invece di fermare tutto."""
+        for n in range(1, tries + 1):
+            try:
+                return node.rpc("getblock", [bh, 3], timeout=300)
+            except RuntimeError as e:
+                if "raggiungere il nodo" not in str(e) or n == tries:
+                    raise
+                time.sleep(2 * n)
+
+    def catch_up_by_rescan(self, node, behind):
+        """Molti blocchi arretrati (app rimasta ferma): niente blocchi interi da diversi MB, ma una nuova scansione dei tuoi
+        output e il confronto con quelli di prima. Gli output spariti nel frattempo sono stati spesi: avviso."""
+        st = self.V.data["state"]
+        before = st.get("utxos")
+        old = dict(before or {})
+        self.initial_scan(node)                  # se fallisce (nodo occupato) lo stato di prima resta intatto e si riprova
+        new = st.get("utxos")
+        if new is None or new is before:         # scansione scartata
+            return
+        gone = sorted({v[1][-6:] for k, v in old.items() if k not in new and v[1] and v[1] != "?"})
+        lost = [k for k in old if k not in new]
+        if lost:
+            ends = ", ".join("…" + e for e in gone) or "…"
+            text = ("⚠️ Bitcoin: mentre gli avvisi erano fermi (%d blocchi) %d tuoi output risultano spesi.\n"
+                    "Indirizzi che finiscono con: %s\nSe non sei stato tu, muovi subito i fondi rimasti." % (behind, len(lost), ends))
+            try:
+                self.alert(text)
+            except RuntimeError:
+                with self.lock:
+                    st["pending_alert"] = text       # la scansione è già salvata: l'avviso si ripete al giro dopo
+                    self.V.save()
+                raise
 
     def mempool(self, node):
         st = self.V.data["state"]
@@ -238,7 +278,8 @@ class Watcher:
                 a = o.get("scriptPubKey", {}).get("address")
                 if a in self.addrs:
                     back += float(o["value"])
-            ev = dict(txid=txid, wallet=", ".join(sorted(n for n in names if n)), speso=speso, ritorno=round(back, 8))
+            ev = dict(txid=txid, wallet=", ".join(sorted(n for n in names if n)), speso=speso, ritorno=round(back, 8),
+                      indirizzi=sorted({ut[o][1] for o in mine if o in ut}))
             self.alert(msg_spend(ev, "in attesa di conferma"))
             with self.lock:
                 alerted.append(txid)

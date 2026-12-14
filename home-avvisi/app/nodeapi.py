@@ -1,5 +1,6 @@
 """Parlare con il tuo nodo Bitcoin Core e riconoscere i tuoi indirizzi. Solo chiavi pubbliche (xpub/ypub/zpub)."""
 import base64
+import http.client
 import hashlib
 import json
 import urllib.error
@@ -74,7 +75,7 @@ class Node:
                 j = json.load(e)
             except Exception:
                 raise RuntimeError("Il nodo ha risposto con errore %s (credenziali o permessi RPC?)" % e.code)
-        except (urllib.error.URLError, OSError) as e:
+        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:      # anche risposte troncate (IncompleteRead)
             raise RuntimeError("Non riesco a raggiungere il nodo (%s). E acceso? Tailscale e connesso?" % e)
         if j.get("error"):
             raise RuntimeError(j["error"].get("message", "errore del nodo"))
@@ -174,7 +175,7 @@ def analyze_block(blk, addrs):
     uscite  = [{txid, wallet, speso, ritorno, outpoints}]   entrate = {"txid:n": (valore, indirizzo)}"""
     spends, recv = [], {}
     for tx in blk.get("tx", []):
-        spent, names, ops_ = 0.0, set(), []
+        spent, names, ops_, spent_addrs = 0.0, set(), [], set()
         for vin in tx.get("vin", []):
             pv = vin.get("prevout")
             a = (pv or {}).get("scriptPubKey", {}).get("address")
@@ -182,6 +183,7 @@ def analyze_block(blk, addrs):
                 spent += float(pv["value"])
                 names.add(addrs[a][3] if len(addrs[a]) > 3 else "")
                 ops_.append("%s:%s" % (vin["txid"], vin["vout"]))
+                spent_addrs.add(a)
         back = 0.0
         for n, o in enumerate(tx.get("vout", [])):
             a = o.get("scriptPubKey", {}).get("address")
@@ -190,5 +192,5 @@ def analyze_block(blk, addrs):
                 back += float(o["value"])
         if ops_:
             spends.append(dict(txid=tx["txid"], wallet=", ".join(sorted(x for x in names if x)), speso=round(spent, 8),
-                               ritorno=round(back, 8), outpoints=ops_))
+                               ritorno=round(back, 8), outpoints=ops_, indirizzi=sorted(spent_addrs)))
     return spends, recv
