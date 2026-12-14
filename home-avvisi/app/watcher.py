@@ -118,6 +118,8 @@ class Watcher:
         if not V.is_open():
             self.status.update(state="bloccato", detail="Apri l'app e inserisci la password per riavviare gli avvisi.")
             return
+        if self.status["state"] == "bloccato":      # sbloccato: non è più «bloccato» mentre il primo giro è in corso
+            self.status.update(state="in attesa", detail="Controllo in corso: se l'app è rimasta ferma può durare qualche minuto.")
         node = self.node()
         if not node or not V.data["wallets"]:
             self.status.update(state="da configurare", detail="Manca il nodo o almeno un wallet.")
