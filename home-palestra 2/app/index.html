@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Palestra</title>
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f4f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121414" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Palestra">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" href="/icon-180.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <header class="top"><h1>Palestra</h1><p class="sub" id="sub"></p></header>
+  <nav class="tabs" id="tabs" role="tablist"></nav>
+  <section class="view" id="v-go"></section>
+  <section class="view" id="v-log" hidden></section>
+  <section class="view" id="v-plan" hidden></section>
+</main>
+
+<div class="rest" id="rest" hidden role="timer"><div><span class="k">Recupero</span> <strong id="rest-t">0:00</strong> <span id="rest-n" class="n"></span></div>
+  <div class="acts"><button class="btn small" id="rest-plus">+15 s</button><button class="btn small" id="rest-skip">Salta</button></div></div>
+
+<div class="sheet" id="detail" hidden role="dialog" aria-modal="true" aria-labelledby="d-title"></div>
+<div class="modal" id="modal" hidden role="dialog" aria-modal="true"><div class="box" id="modal-box"></div></div>
+<div class="toast" id="toast" hidden role="status"></div>
+<script src="/app.js"></script>
+</body>
+</html>

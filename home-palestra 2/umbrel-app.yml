@@ -1,0 +1,27 @@
+manifestVersion: 1
+id: home-palestra
+category: files
+name: Palestra
+version: "1.2.0"
+tagline: Le tue schede, serie e recuperi, nel telefono
+description: >-
+  Le due schede settimanali con una grafica per ogni esercizio, serie, ripetute e recuperi,
+  consigli sull'esecuzione in un pop-up e un timer di recupero. Aggiorni i carichi quando
+  li aumenti, e l'app registra inizio, fine e durata di ogni allenamento, con il conteggio
+  di quante volte vai in palestra a settimana, al mese e all'anno.
+
+
+  I dati restano sul tuo Umbrel.
+developer: Home
+website: ""
+dependencies: []
+repo: ""
+support: ""
+port: 8768
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+submitter: Home
+submission: ""
+releaseNotes: "Consigli di esecuzione rivisti su fonti di settore (NASM, ACE e altre): errori comuni da evitare e avvertenze di sicurezza, anche su dropset e superserie."
