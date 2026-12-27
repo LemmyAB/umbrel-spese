@@ -1,2 +1,0 @@
-Le immagini degli esercizi arrivano da "Free Exercise DB" (https://github.com/yuhonas/free-exercise-db),
-pubblicato in pubblico dominio (Unlicense). Per ogni esercizio sono affiancate le due posizioni (inizio e fine del movimento).
