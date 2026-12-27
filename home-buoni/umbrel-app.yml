@@ -1,0 +1,28 @@
+manifestVersion: 1
+id: home-buoni
+category: finance
+name: Buoni
+version: "1.0.0"
+tagline: I buoni d'acquisto del mese, un mese alla volta
+description: >-
+  Carichi i buoni in PDF e li abbini al mese in cui si possono spendere. Chi li usa vede solo
+  quelli del mese in corso, li apre dal telefono e, quando chiude il buono (o dopo qualche minuto),
+  l'app chiede se è stato speso: se sì, sparisce dai buoni utilizzabili.
+
+
+  C'è un riepilogo dell'anno con i buoni spesi e quelli ancora disponibili, mese per mese.
+  Due accessi: la password di gestione (carica e assegna i buoni) e un codice per chi li usa.
+  I file restano sul tuo Umbrel.
+developer: Home
+website: ""
+dependencies: []
+repo: ""
+support: ""
+port: 8767
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+submitter: Home
+submission: ""
+releaseNotes: "Prima versione."

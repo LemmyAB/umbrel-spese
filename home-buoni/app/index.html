@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Buoni</title>
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3f5f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101517" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Buoni">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" href="/icon-180.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <header class="top"><h1>Buoni</h1><p class="sub" id="sub"></p></header>
+
+  <section class="card" id="gate" hidden>
+    <h2 id="gate-title">Accesso</h2>
+    <form id="gate-form" autocomplete="off">
+      <p class="note" id="gate-note"></p>
+      <div id="gate-login"><label for="code">Codice</label><input type="password" id="code" autocomplete="current-password"></div>
+      <div id="gate-setup" hidden>
+        <label for="s-admin">Password di gestione (almeno 8 caratteri)</label><input type="password" id="s-admin" autocomplete="new-password">
+        <label for="s-viewer">Codice per chi usa i buoni (almeno 4 caratteri, diverso dalla password)</label><input type="password" id="s-viewer" autocomplete="new-password">
+      </div>
+      <button class="btn primary" type="submit" id="gate-go">Entra</button>
+      <p class="msg" id="gate-msg" role="status"></p>
+    </form>
+  </section>
+
+  <div id="app" hidden>
+    <nav class="tabs" id="tabs" role="tablist"></nav>
+
+    <section class="view" id="v-now">
+      <h2 id="now-title"></h2>
+      <div class="stack" id="now-list"></div>
+      <p class="note" id="now-empty" hidden>Nessun buono da spendere questo mese.</p>
+    </section>
+
+    <section class="view" id="v-sum" hidden>
+      <div class="yearbar"><button class="btn small" id="y-prev" aria-label="Anno precedente">‹</button><h2 id="y-title"></h2><button class="btn small" id="y-next" aria-label="Anno successivo">›</button></div>
+      <div class="cards" id="sum-cards"></div>
+      <div class="card scroll"><table class="tbl" id="sum-table"></table></div>
+      <p class="note" id="sum-note"></p>
+    </section>
+
+    <section class="view" id="v-admin" hidden>
+      <div class="card">
+        <h2>Carica buoni</h2>
+        <form id="up-form" class="stack">
+          <div><label for="up-month">Assegna a</label><select id="up-month"></select></div>
+          <div><label for="up-files">File PDF (anche più di uno)</label><input type="file" id="up-files" accept="application/pdf,.pdf" multiple></div>
+          <button class="btn primary" type="submit" id="up-go">Carica</button>
+          <p class="msg" id="up-msg" role="status"></p>
+        </form>
+      </div>
+      <div class="card">
+        <div class="rowbar"><h2 style="margin:0">Buoni</h2><select id="flt" aria-label="Filtra per mese"></select></div>
+        <div class="stack" id="adm-list"></div>
+        <p class="note" id="adm-empty" hidden>Nessun buono.</p>
+      </div>
+      <details class="card">
+        <summary>Codici di accesso</summary>
+        <form id="codes-form" class="stack">
+          <p class="note">Lascia vuoto quello che non vuoi cambiare. Dopo il cambio tutti devono rientrare con i nuovi codici.</p>
+          <div><label for="n-admin">Nuova password di gestione</label><input type="password" id="n-admin" autocomplete="new-password"></div>
+          <div><label for="n-viewer">Nuovo codice per chi usa i buoni</label><input type="password" id="n-viewer" autocomplete="new-password"></div>
+          <button class="btn" type="submit">Cambia</button>
+          <p class="msg" id="codes-msg" role="status"></p>
+        </form>
+      </details>
+    </section>
+
+    <p class="foot"><button class="link" id="logout">Esci</button></p>
+  </div>
+</main>
+
+<div class="reader" id="reader" hidden role="dialog" aria-modal="true" aria-labelledby="rd-title">
+  <div class="rd-bar"><button class="btn" id="rd-close">Chiudi</button><strong id="rd-title"></strong><button class="btn primary" id="rd-spent">Speso</button></div>
+  <iframe id="rd-frame" title="Buono" src="about:blank"></iframe>
+</div>
+
+<div class="modal" id="ask" hidden role="alertdialog" aria-modal="true" aria-labelledby="ask-q">
+  <div class="box">
+    <h3 id="ask-q"></h3>
+    <p class="note">Se lo segni come speso sparisce dai buoni utilizzabili.</p>
+    <button class="btn primary" id="ask-yes">Sì, l’ho speso</button>
+    <button class="btn" id="ask-no">No, non ancora</button>
+  </div>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>
