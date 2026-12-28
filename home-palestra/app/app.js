@@ -7,7 +7,7 @@ function h(tag, attrs, ...kids){
   const e = document.createElement(tag);
   for (const [k,v] of Object.entries(attrs||{})){
     if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-    else if (k === 'value') e.value = v; else if (v !== false && v != null) e.setAttribute(k, v);
+    else if (k === 'value') e.value = v; else if (k === 'style') e.style.cssText = v; else if (v !== false && v != null) e.setAttribute(k, v);
   }
   for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c));
   return e;
@@ -78,15 +78,34 @@ function drawGo(){
     return;
   }
   const sc = ST.schede.find(s => s.id === a.scheda); if (!sc) return;
-  const tot = sc.esercizi.reduce((n,e) => n + e.serie, 0), done = Object.values(a.fatte).reduce((n,r) => n + r.filter(Boolean).length, 0);
+  const tot = Object.values(a.fatte).reduce((n,r) => n + r.length, 0), done = Object.values(a.fatte).reduce((n,r) => n + r.filter(Boolean).length, 0);
   const t = h('div', {class:'big', id:'live-t'}, clock(Date.now()/1000 - a.start)), bar = h('i', {}); bar.style.width = (tot ? done/tot*100 : 0) + '%';
   const body = []; let g = null;
   sc.esercizi.forEach(e => { if (e.gruppo !== g) { g = e.gruppo; body.push(h('div', {class:'grp'}, g || ' ')); } body.push(exRow(e)); });
+  const ext = (a.extra || []).map(x => exById(x)[1]).filter(Boolean);
+  if (ext.length) { body.push(h('div', {class:'grp'}, 'Aggiunti oggi')); ext.forEach(e => body.push(exRow(e))); }
   v.replaceChildren(h('div', {class:'card live'}, h('div', {class:'row', style:'justify-content:space-between'}, h('div', {}, h('div', {style:'font-weight:800'}, sc.nome), h('div', {class:'note'}, 'Iniziato alle ' + hhmm(a.start))), t),
       h('div', {class:'bar'}, bar), h('div', {class:'note'}, `${done} di ${tot} serie fatte`)),
     ...body,
+    h('button', {class:'btn block', onclick:addExercise}, '+ Aggiungi esercizio dall\'altra scheda'),
     h('button', {class:'btn primary block', onclick:finish}, 'Termina allenamento'),
     h('button', {class:'btn danger block', onclick:() => confirmBox('Annullare l\'allenamento?', 'Quello che hai spuntato finora non viene salvato.', 'Sì, annulla', () => act('/api/discard', {}))}, 'Annulla allenamento'));
+}
+function addExercise(){
+  const a = ST.attiva; if (!a) return;
+  const others = ST.schede.filter(s => s.id !== a.scheda), kids = [h('h3', {}, 'Aggiungi a questo allenamento')];
+  let n = 0;
+  others.forEach(s => {
+    const list = s.esercizi.filter(e => !(e.id in a.fatte)); if (!list.length) return;
+    kids.push(h('div', {class:'grp'}, s.nome));
+    list.forEach(e => { n++; kids.push(h('button', {class:'ex', onclick:async () => {
+      closeModal(); try { await api('/api/aggiungi', {ex:e.id}); await load(); toast('Aggiunto: ' + e.nome); } catch(x){ toast(x.message); } }},
+      h('div', {class:'th'}, e.img ? h('img', {src:'/img/' + e.img, alt:'', loading:'lazy'}) : ph()),
+      h('div', {class:'b'}, h('div', {class:'n'}, e.nome), h('div', {class:'i'}, isCardio(e) ? e.ripetute : `${e.serie} × ${e.ripetute}`)))); });
+  });
+  if (!n) kids.push(h('p', {class:'note'}, 'Non ci sono altri esercizi da aggiungere.'));
+  kids.push(h('p', {class:'note'}, 'Vale solo per l\'allenamento di oggi: la scheda non cambia.'), h('button', {class:'btn block', onclick:closeModal}, 'Chiudi'));
+  modal(...kids);
 }
 function finish(){
   const a = ST.attiva, tot = Object.values(a.fatte).reduce((n,r) => n + r.length, 0), done = Object.values(a.fatte).reduce((n,r) => n + r.filter(Boolean).length, 0);
@@ -101,7 +120,7 @@ setInterval(() => { const e = $('#live-t'); if (e && ST && ST.attiva) e.textCont
 function showDetail(id, redraw){
   const [sc, e] = exById(id); if (!e) { openEx = null; $('#detail').hidden = true; return; }
   const keepScroll = redraw ? $('#detail').scrollTop : 0;
-  openEx = id; const a = ST.attiva, row = a && a.scheda === sc.id ? a.fatte[id] : null;
+  openEx = id; const a = ST.attiva, row = a && a.fatte[id] || null;
   const fact = (k, v) => h('div', {class:'c'}, h('div', {class:'k'}, k), h('div', {class:'v'}, v));
   const parts = [
     h('div', {class:'row', style:'justify-content:space-between'}, h('button', {class:'btn small', onclick:closeDetail}, '← Indietro'),
@@ -119,6 +138,7 @@ function showDetail(id, redraw){
   if (!isCardio(e)) {
     parts.push(loadBox(e, 1)); if (e.carico2 != null) parts.push(loadBox(e, 2));
   }
+  if (a && (a.extra || []).includes(id)) parts.push(h('button', {class:'btn danger block', onclick:() => confirmBox('Togliere l\'esercizio?', 'Viene tolto solo da questo allenamento.', 'Sì, togli', async () => { try { await api('/api/togli', {ex:id}); } catch(x){ toast(x.message); return; } closeDetail(); await load(); })}, 'Togli da questo allenamento'));
   const det = $('#detail'); det.replaceChildren(h('div', {class:'in'}, ...parts)); det.hidden = false; det.scrollTop = keepScroll;
 }
 function closeDetail(){ openEx = null; $('#detail').hidden = true; draw(); }
@@ -128,6 +148,14 @@ async function toggleSet(e, i, done){
   if (done && e.recupero && i < row.length - 1) startRest(e.recupero, e.nome);
   if (!done) stopRest();
   draw();
+  if (done && i === row.length - 1) setTimeout(() => nextExercise(e.id), 450);
+}
+function nextExercise(id){
+  if (openEx !== id) return;
+  const a = ST.attiva, sc = a && ST.schede.find(s => s.id === a.scheda); if (!sc) return;
+  const order = sc.esercizi.map(x => x.id).concat(a.extra || []), k = order.indexOf(id), nx = k >= 0 ? order[k + 1] : null;
+  if (nx) { showDetail(nx); return; }
+  closeDetail(); toast('Ultimo esercizio fatto: premi «Termina allenamento»');
 }
 function loadBox(e, q){
   const key = q === 2 ? 'carico2' : 'carico', label = (q === 2 ? e.etichetta2 : e.etichetta1) || (q === 2 ? 'Secondo carico' : 'Carico');
@@ -162,21 +190,60 @@ function legend(){
 function startRest(sec, name){
   sessionStorage.setItem('rest', JSON.stringify({end:Date.now() + sec*1000, name, fired:false})); tickRest();
   if (!restTimer) restTimer = setInterval(tickRest, 250);
+  armAudio(sec, name);
 }
-function stopRest(){ sessionStorage.removeItem('rest'); clearInterval(restTimer); restTimer = null; $('#rest').hidden = true; }
+function stopRest(){ sessionStorage.removeItem('rest'); clearInterval(restTimer); restTimer = null; $('#rest').hidden = true; disarmAudio(); }
 function tickRest(){
   let r; try { r = JSON.parse(sessionStorage.getItem('rest')); } catch(_) { r = null; }
-  if (!r) return stopRest();
+  if (!r) { $('#rest').hidden = true; return; }
   const left = (r.end - Date.now())/1000, box = $('#rest');
   box.hidden = false; box.classList.toggle('end', left <= 0); $('#rest-n').textContent = r.name || '';
   $('#rest-t').textContent = left > 0 ? clock(Math.ceil(left)) : 'Via!';
-  if (left <= 0 && !r.fired) { r.fired = true; sessionStorage.setItem('rest', JSON.stringify(r)); beep(); if (navigator.vibrate) navigator.vibrate([250,120,250]); setTimeout(() => { if (JSON.parse(sessionStorage.getItem('rest') || 'null')?.fired) stopRest(); }, 8000); }
+  if (left <= 0 && !r.fired) {
+    r.fired = true; sessionStorage.setItem('rest', JSON.stringify(r));
+    if (!audioArmed) beep();
+    if (navigator.vibrate) navigator.vibrate([400,150,400,150,400]);
+    setTimeout(() => { if (JSON.parse(sessionStorage.getItem('rest') || 'null')?.fired) stopRest(); }, 8000);
+  }
+}
+/* Il suono di fine recupero e' dentro un file audio lungo quanto il recupero (silenzio + 4 bip):
+   lo riproduce il telefono come una canzone, quindi parte in cuffia/Bluetooth, anche con lo schermo
+   spento e senza dipendere dai timer della pagina. */
+const AU = new Audio(); AU.preload = 'auto'; let audioArmed = false, auUrl = null, auPrimed = false;
+function wavUrl(sec){
+  const R = 8000, n = Math.round(R * (sec + 1.7)), buf = new ArrayBuffer(44 + n*2), v = new DataView(buf), w = (o, s) => [...s].forEach((c, k) => v.setUint8(o + k, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n*2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, R, true); v.setUint32(28, R*2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n*2, true);
+  const t0 = Math.round(R * sec);
+  for (let k = 0; k < n; k++) {
+    let s = (k % 2 ? 1 : -1) * 3;                                   // quasi-silenzio: tiene viva la riproduzione
+    if (k >= t0) { const t = (k - t0) / R, p = t % 0.4; if (p < 0.25) s = Math.round(Math.sin(2*Math.PI*(t < 0.8 ? 988 : 1319)*t) * 30000 * Math.min(1, p*80, (0.25 - p)*80)); }
+    v.setInt16(44 + k*2, s, true);
+  }
+  return URL.createObjectURL(new Blob([buf], {type:'audio/wav'}));
+}
+function primeAudio(){            // al primo tocco: sblocca l'audio del browser
+  if (auPrimed) return; auPrimed = true;
+  try { AU.src = wavUrl(0); const p = AU.play(); if (p && p.catch) p.catch(() => { auPrimed = false; }); } catch(_) { auPrimed = false; }
+}
+document.addEventListener('pointerdown', primeAudio, true);
+function armAudio(sec, name){
+  disarmAudio();
+  try {
+    auUrl = wavUrl(sec); AU.src = auUrl; AU.currentTime = 0;
+    const p = AU.play(); audioArmed = true;
+    if (p && p.catch) p.catch(() => { audioArmed = false; });
+    if ('mediaSession' in navigator && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({title:'Recupero · ' + (name || ''), artist:'Palestra'});
+  } catch(_) { audioArmed = false; }
+}
+function disarmAudio(){
+  audioArmed = false; try { AU.pause(); } catch(_) {} if (auUrl) { URL.revokeObjectURL(auUrl); auUrl = null; }
 }
 function beep(){
-  try { const c = new (window.AudioContext || window.webkitAudioContext)(); [0, .28, .56].forEach(t => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = 880; o.connect(g); g.connect(c.destination); g.gain.setValueAtTime(.2, c.currentTime + t); o.start(c.currentTime + t); o.stop(c.currentTime + t + .18); }); } catch(_) {}
+  try { const c = new (window.AudioContext || window.webkitAudioContext)(); [0, .28, .56, .84].forEach(t => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = 988; o.connect(g); g.connect(c.destination); g.gain.setValueAtTime(.5, c.currentTime + t); o.start(c.currentTime + t); o.stop(c.currentTime + t + .18); }); } catch(_) {}
 }
 $('#rest-skip').addEventListener('click', stopRest);
-$('#rest-plus').addEventListener('click', () => { try { const r = JSON.parse(sessionStorage.getItem('rest')); r.end = Math.max(r.end, Date.now()) + 15000; r.fired = false; sessionStorage.setItem('rest', JSON.stringify(r)); tickRest(); } catch(_) {} });
+$('#rest-plus').addEventListener('click', () => { try { const r = JSON.parse(sessionStorage.getItem('rest')); r.end = Math.max(r.end, Date.now()) + 15000; r.fired = false; sessionStorage.setItem('rest', JSON.stringify(r)); tickRest(); armAudio((r.end - Date.now())/1000, r.name); } catch(_) {} });
 if (sessionStorage.getItem('rest')) restTimer = setInterval(tickRest, 250);
 
 /* ---------- schermo acceso durante l'allenamento ---------- */
@@ -185,8 +252,26 @@ async function syncWake(){
     if (ST.attiva && !wake && navigator.wakeLock && !document.hidden) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
     else if (!ST.attiva && wake) { await wake.release(); wake = null; }
   } catch(_) {}
+  keepAwakeVideo();
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { tickRest(); if (ST) load().catch(() => {}); } });
+/* Su http (come sull'Umbrel) il browser non offre la funzione "schermo acceso": si ripiega su un
+   minuscolo video nero, muto e in ripetizione, che tiene sveglio lo schermo come quando guardi un filmato. */
+let AV = null;
+function keepAwakeVideo(){
+  try {
+    const need = ST && ST.attiva && !navigator.wakeLock && !document.hidden;
+    if (!need) { if (AV) AV.pause(); return; }
+    if (!AV) {
+      AV = document.createElement('video'); AV.muted = true; AV.loop = true; AV.playsInline = true; AV.setAttribute('playsinline', ''); AV.setAttribute('aria-hidden', 'true');
+      AV.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none';
+      const a = document.createElement('source'); a.src = '/awake.mp4'; a.type = 'video/mp4'; const b = document.createElement('source'); b.src = '/awake.webm'; b.type = 'video/webm';
+      AV.append(a, b); document.body.append(AV);
+    }
+    const p = AV.play(); if (p && p.catch) p.catch(() => {});
+  } catch(_) {}
+}
+document.addEventListener('pointerdown', () => { if (ST && ST.attiva) keepAwakeVideo(); }, true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { tickRest(); syncWake(); if (ST) load().catch(() => {}); } });
 
 /* ---------- storico ---------- */
 function drawLog(){
@@ -216,10 +301,9 @@ async function savePlan(extra){
 function drawPlan(){
   const v = $('#v-plan'), blocks = ST.schede.map((s, si) => h('div', {class:'card stack'},
     h('div', {class:'row', style:'justify-content:space-between'}, h('strong', {}, s.nome), h('button', {class:'btn small', onclick:() => renameScheda(si)}, 'Rinomina')),
-    ...s.esercizi.map((e, ei) => h('div', {class:'row', style:'flex-wrap:nowrap'},
-      h('div', {style:'flex:1;min-width:0'}, exRow(e)),
-      h('div', {style:'display:grid;gap:4px'}, h('button', {class:'btn small', 'aria-label':'Su', disabled:ei === 0, onclick:() => move(si, ei, -1)}, '↑'), h('button', {class:'btn small', 'aria-label':'Giù', disabled:ei === s.esercizi.length - 1, onclick:() => move(si, ei, 1)}, '↓')),
-      h('button', {class:'btn small', onclick:() => editEx(si, ei)}, 'Modifica'))),
+    ...s.esercizi.map((e, ei) => h('div', {class:'planrow'}, exRow(e), h('div', {class:'row'},
+      ...[h('button', {class:'btn small', 'aria-label':'Su', disabled:ei === 0, onclick:() => move(si, ei, -1)}, '↑'), h('button', {class:'btn small', 'aria-label':'Giù', disabled:ei === s.esercizi.length - 1, onclick:() => move(si, ei, 1)}, '↓')],
+      h('button', {class:'btn small', onclick:() => editEx(si, ei)}, 'Modifica')))),
     h('button', {class:'btn', onclick:() => editEx(si, -1)}, '+ Aggiungi esercizio')));
   const obj = h('select', {onchange:e => savePlan({obiettivo:+e.target.value})}, ...[1,2,3,4,5,6,7].map(n => h('option', {value:n, selected:n === ST.obiettivo ? 'selected' : false}, n + (n === 1 ? ' volta' : ' volte') + ' a settimana')));
   const ta = h('textarea', {rows:'8', spellcheck:'false', 'aria-label':'Schede in formato JSON'}); ta.value = JSON.stringify({schede:ST.schede.map(s => ({...s, esercizi:s.esercizi.map(({img, ...r}) => r)})), legenda:ST.legenda}, null, 1);
@@ -252,7 +336,7 @@ function editEx(si, ei){
 }
 
 /* ---------- finestre ---------- */
-function modal(...kids){ $('#modal-box').replaceChildren(...kids); $('#modal').hidden = false; }
+function modal(...kids){ $('#modal-box').replaceChildren(...kids); $('#toast').hidden = true; $('#modal').hidden = false; $('#modal').scrollTop = $('#modal-box').scrollTop = 0; }
 function closeModal(){ $('#modal').hidden = true; }
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 function confirmBox(t, p, yes, fn){

@@ -20,7 +20,8 @@ MAX_IMG = 4 * 1024 * 1024
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/app.css": ("app.css", "text/css; charset=utf-8"), "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
-          "/icon-180.png": ("icon-180.png", "image/png"), "/icon-512.png": ("icon-512.png", "image/png")}
+          "/icon-180.png": ("icon-180.png", "image/png"), "/icon-512.png": ("icon-512.png", "image/png"),
+          "/awake.mp4": ("awake.mp4", "video/mp4"), "/awake.webm": ("awake.webm", "video/webm")}
 IMG_TYPES = {b"\x89PNG\r\n\x1a\n": ("png", "image/png"), b"\xff\xd8\xff": ("jpg", "image/jpeg"), b"GIF8": ("gif", "image/gif")}
 
 
@@ -150,6 +151,9 @@ def clean_att():
         D["attiva"] = None
         return
     ids = {e["id"]: e for e in sc["esercizi"]}
+    other = {e["id"]: e for s in D["schede"] if s["id"] != sc["id"] for e in s["esercizi"]}
+    a["extra"] = [x for x in a.get("extra", []) if x in other and x not in ids]       # esercizi aggiunti solo a questo allenamento
+    ids.update({x: other[x] for x in a["extra"]})
     a["fatte"] = {k: v[:ids[k]["serie"]] for k, v in a["fatte"].items() if k in ids}
 
 
@@ -170,7 +174,7 @@ class H(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self'; script-src 'self'; frame-ancestors 'none'")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -277,6 +281,20 @@ class H(BaseHTTPRequestHandler):
             if row is None or i >= len(row):
                 raise Bad("Serie non valida.")
             row[i] = bool(f.get("done"))
+        elif p in ("/api/aggiungi", "/api/togli"):  # aggiunge/toglie un esercizio dell'altra scheda, solo per questo allenamento
+            a = D["attiva"]
+            if not a:
+                raise Bad("Nessun allenamento in corso.")
+            sc2, e = find_ex(str(f.get("ex")))
+            extra = a.setdefault("extra", [])
+            if p == "/api/aggiungi":
+                if sc2["id"] == a["scheda"] or e["id"] in a["fatte"]:
+                    raise Bad("Questo esercizio è già nell'allenamento.")
+                extra.append(e["id"]); a["fatte"][e["id"]] = [False] * e["serie"]
+            else:
+                if e["id"] not in extra:
+                    raise Bad("Si possono togliere solo gli esercizi aggiunti.")
+                extra.remove(e["id"]); a["fatte"].pop(e["id"], None)
         elif p == "/api/carico":                  # aggiorna il carico di un esercizio (vale anche per i prossimi allenamenti)
             _, e = find_ex(str(f.get("ex")))
             kg = num(f.get("kg"), 0, 1000, "Carico")
@@ -292,6 +310,12 @@ class H(BaseHTTPRequestHandler):
             sc = next(s for s in D["schede"] if s["id"] == a["scheda"])
             ex = [dict(id=e["id"], nome=e["nome"], carico=e["carico"], carico2=e.get("carico2"), serie=e["serie"], fatte=sum(a["fatte"].get(e["id"], [])))
                   for e in sc["esercizi"]]
+            for x in a.get("extra", []):
+                try:
+                    _, e = find_ex(x)
+                except Bad:
+                    continue
+                ex.append(dict(id=e["id"], nome=e["nome"] + " (aggiunto)", carico=e["carico"], carico2=e.get("carico2"), serie=e["serie"], fatte=sum(a["fatte"].get(e["id"], []))))
             D["sessioni"].append(dict(id=a["id"], scheda=sc["id"], nome=sc["nome"], start=a["start"], end=now, esercizi=ex))
             D["attiva"] = None
         elif p == "/api/discard":

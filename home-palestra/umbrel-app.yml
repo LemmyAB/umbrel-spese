@@ -2,7 +2,7 @@ manifestVersion: 1
 id: home-palestra
 category: files
 name: Palestra
-version: "1.2.0"
+version: "1.4.0"
 tagline: Le tue schede, serie e recuperi, nel telefono
 description: >-
   Le due schede settimanali con una grafica per ogni esercizio, serie, ripetute e recuperi,
@@ -24,4 +24,4 @@ defaultUsername: ""
 defaultPassword: ""
 submitter: Home
 submission: ""
-releaseNotes: "Consigli di esecuzione rivisti su fonti di settore (NASM, ACE e altre): errori comuni da evitare e avvertenze di sicurezza, anche su dropset e superserie."
+releaseNotes: "Aggiungi un esercizio dell'altra scheda solo per l'allenamento in corso; corretti i problemi di visualizzazione."
