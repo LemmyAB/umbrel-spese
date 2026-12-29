@@ -191,9 +191,9 @@ function legend(){
 function startRest(sec, name){
   sessionStorage.setItem('rest', JSON.stringify({end:Date.now() + sec*1000, name, fired:false})); tickRest();
   if (!restTimer) restTimer = setInterval(tickRest, 250);
-  unlockAudio();
+  armBip(Date.now() + sec*1000);
 }
-function stopRest(){ sessionStorage.removeItem('rest'); clearInterval(restTimer); restTimer = null; $('#rest').hidden = true; }
+function stopRest(){ sessionStorage.removeItem('rest'); clearInterval(restTimer); restTimer = null; $('#rest').hidden = true; disarmBip(); }
 function lampo(){ const l = h('div', {class:'lampo', 'aria-hidden':'true'}); document.body.append(l); setTimeout(() => l.remove(), 1600); }   // segnale visivo, funziona anche senza suono
 function tickRest(){
   let r; try { r = JSON.parse(sessionStorage.getItem('rest')); } catch(_) { r = null; }
@@ -203,63 +203,109 @@ function tickRest(){
   $('#rest-t').textContent = left > 0 ? clock(Math.ceil(left)) : 'Via!';
   if (left <= 0 && !r.fired) {
     r.fired = true; sessionStorage.setItem('rest', JSON.stringify(r));
-    if (left > -3) { beep(); lampo(); if (navigator.vibrate) navigator.vibrate(400); }   // se torni all'app molto dopo, niente bip in ritardo
+    if (left > -3) { bipSeManca(); lampo(); if (navigator.vibrate) navigator.vibrate(400); }   // se torni all'app molto dopo, niente bip in ritardo
     setTimeout(() => { if (JSON.parse(sessionStorage.getItem('rest') || 'null')?.fired) stopRest(); }, 8000);
   }
 }
 /* Suono e schermo. Su iPhone ogni uso dell'audio puo' fermare Spotify, a seconda del modello e di iOS:
    finche' la prova in «Schede» non e' fatta, l'app non tocca ne' audio ne' video. */
-const VERSIONE = '1.6.0';
+const VERSIONE = '1.7.0';
 const pref = (k, d, ok) => { try { const v = localStorage.getItem(k); return ok.includes(v) ? v : d; } catch(_) { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch(_) {} };
-const suono = () => pref('suono', 'no', ['no','ambient','transient']);
+const suono = () => pref('suono', 'no', ['no','ambient','transient','file']);
 const schermo = () => pref('schermo', 'no', ['no','si']);
 const BIP = {hz:784, dur:.35, vol:{basso:.1, medio:.2, alto:.45}};
 const bipLevel = () => pref('bip', 'medio', Object.keys(BIP.vol));
-let AC = null, unlocked = false;
-function audioCtx(tipo){
-  const C = window.AudioContext || window.webkitAudioContext; if (!C) return null;
-  try { if (navigator.audioSession && navigator.audioSession.type !== tipo) navigator.audioSession.type = tipo; } catch(_) {}   // sempre PRIMA di attivare l'audio
-  if (!AC || AC.state === 'closed') { AC = new C(); unlocked = false; }
-  return AC;
-}
-async function unlockAudio(tipo = suono()){     // il telefono permette il suono solo dopo un tocco: sblocca e rimetti subito a riposo
-  if (tipo === 'no') return;
-  try { const c = audioCtx(tipo); if (!c || unlocked) return; await c.resume(); unlocked = true; await c.suspend(); } catch(_) {}
-}
-async function beep(tipo = suono()){
+/* iOS accetta l'audio solo se parte da un tocco: percio' al tocco si accende il motore audio e il bip viene
+   PROGRAMMATO subito per la fine del recupero, senza dover riaccendere nulla dopo.
+   Modi: ambient e transient = suono generato; file = brano muto + bip, sempre in modalita' sovrapposta. */
+let AC = null, AU = null, auUrl = null, auOk = false, armed = null, armN = 0, idleT = null;
+function audioTipo(tipo){ try { const t = tipo === 'transient' ? 'transient' : 'ambient'; if (navigator.audioSession && navigator.audioSession.type !== t) navigator.audioSession.type = t; } catch(_) {} }
+function audioCtx(){ const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; if (!AC || AC.state === 'closed') AC = new C(); return AC; }
+function riposo(ms){ clearTimeout(idleT); idleT = setTimeout(() => { if (!armed && AC && AC.state === 'running') AC.suspend().catch(() => {}); }, ms); }
+function unlockAudio(tipo = suono()){           // da chiamare dentro un tocco
   if (tipo === 'no') return;
   try {
-    const c = audioCtx(tipo); if (!c) return;
-    await Promise.race([c.resume(), new Promise(ok => setTimeout(ok, 1500))]);
-    if (c.state !== 'running') return;
-    const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + .05, vol = BIP.vol[bipLevel()];
-    o.frequency.value = BIP.hz; o.connect(g); g.connect(c.destination);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .05); g.gain.setValueAtTime(vol, t + BIP.dur - .15); g.gain.linearRampToValueAtTime(0, t + BIP.dur);
-    o.onended = () => setTimeout(() => c.suspend().catch(() => {}), 300);
-    o.start(t); o.stop(t + BIP.dur);
+    audioTipo(tipo);
+    if (tipo === 'file') { if (!AU) AU = new Audio(); if (!auOk && !armed) { AU.src = auUrl = wavUrl(0, 0); const p = AU.play(); if (p) p.then(() => { auOk = true; }).catch(() => {}); } }
+    else { const c = audioCtx(); if (c && c.state !== 'running') c.resume().catch(() => {}); riposo(15000); }
   } catch(_) {}
+}
+document.addEventListener('click', () => { if (ST && ST.attiva) unlockAudio(); }, true);
+function nota(c, t){
+  const o = c.createOscillator(), g = c.createGain(), vol = BIP.vol[bipLevel()];
+  o.frequency.value = BIP.hz; o.connect(g); g.connect(c.destination);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .05); g.gain.setValueAtTime(vol, t + BIP.dur - .15); g.gain.linearRampToValueAtTime(0, t + BIP.dur);
+  o.start(t); o.stop(t + BIP.dur); return o;
+}
+const sveglia = c => c.state === 'running' ? Promise.resolve() : Promise.race([c.resume(), new Promise(ok => setTimeout(ok, 1500))]);
+async function armBip(end, tipo = suono()){
+  disarmBip(); if (tipo === 'no') return;
+  const me = ++armN;
+  try {
+    audioTipo(tipo);
+    if (tipo === 'file') {
+      if (!AU) AU = new Audio();
+      const old = auUrl; auUrl = wavUrl(Math.max(0, (end - Date.now())/1000), BIP.vol[bipLevel()]); AU.src = auUrl; if (old) URL.revokeObjectURL(old);
+      armed = {tipo, end}; const p = AU.play(); if (p) p.catch(() => {}); return;
+    }
+    const c = audioCtx(); if (!c) return; await sveglia(c);
+    if (me !== armN || c.state !== 'running') return;
+    const at = c.currentTime + Math.max(.02, (end - Date.now())/1000);
+    armed = {tipo, end, at, osc:nota(c, at)};
+  } catch(_) {}
+}
+function disarmBip(){
+  armN++; const x = armed; armed = null; if (!x) return;
+  try { if (x.osc) x.osc.stop(); } catch(_) {}
+  try { if (x.tipo === 'file') AU.pause(); } catch(_) {}
+  riposo(2000);
+}
+async function beep(tipo = suono()){            // bip immediato
+  if (tipo === 'no') return;
+  try { if (tipo === 'file') { await armBip(Date.now(), tipo); return; } audioTipo(tipo); const c = audioCtx(); if (!c) return; await sveglia(c); if (c.state === 'running') nota(c, c.currentTime + .03); riposo(3000); } catch(_) {}
+}
+function bipSeManca(){                          // rete di sicurezza: se il telefono ha fermato l'audio programmato, riprova adesso
+  if (armed && (armed.tipo === 'file' ? !AU.paused || AU.ended : AC.state === 'running' && AC.currentTime > armed.at - 1)) return;
+  beep();
+}
+function wavUrl(sec, vol){
+  const R = 8000, n = Math.round(R*(sec + .6)), buf = new ArrayBuffer(44 + n*2), v = new DataView(buf), w = (o, s) => [...s].forEach((c, k) => v.setUint8(o + k, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n*2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, R, true); v.setUint32(28, R*2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n*2, true);
+  const t0 = Math.round(R*sec);
+  for (let k = 0; k < n; k++) { const t = (k - t0)/R; v.setInt16(44 + k*2, vol && t >= 0 && t < BIP.dur ? Math.round(Math.sin(2*Math.PI*BIP.hz*t) * 32767 * vol * Math.sin(Math.PI*t/BIP.dur)) : (k % 2 ? 1 : -1), true); }
+  return URL.createObjectURL(new Blob([buf], {type:'audio/wav'}));
 }
 /* Prova guidata: una cosa alla volta, con il podcast acceso */
 function provaAudio(){
   const info = h('p', {class:'note'}), box = h('div', {class:'stack'});
   let busy = false;
   const count = (sec, msg, end) => new Promise(ok => { busy = true; const t0 = Date.now() + sec*1000, iv = setInterval(() => { const l = Math.ceil((t0 - Date.now())/1000); if (l > 0) { info.textContent = msg + ' ' + l + '…'; return; } clearInterval(iv); busy = false; info.textContent = end; ok(); }, 200); info.textContent = msg + ' ' + sec + '…'; });
-  const bipTest = tipo => async () => { if (busy) return; unlockAudio(tipo); await count(5, 'Bip tra', 'Bip! Il podcast va ancora?'); beep(tipo); };
+  const log = h('p', {class:'note'}), esiti = [];
+  const segna = (n, x) => { esiti.push(n + ': ' + x); log.textContent = 'Esiti tecnici — ' + esiti.slice(-6).join(' · '); };
+  const subito = async () => { if (busy) return; busy = true; unlockAudio('ambient'); beep('ambient'); info.textContent = 'Bip! L\'hai sentito? Il podcast va ancora?'; setTimeout(() => { segna(1, AC ? AC.state : 'assente'); busy = false; }, 900); };
+  const bipTest = (n, tipo) => async () => {
+    if (busy) return; unlockAudio(tipo); const c0 = AC && tipo !== 'file' ? AC.currentTime : 0; armBip(Date.now() + 5000, tipo);
+    await count(5, 'Bip tra', 'Bip! L\'hai sentito? Il podcast va ancora?');
+    setTimeout(() => { segna(n, tipo === 'file' ? (AU.error ? 'errore' : (AU.paused && !AU.ended ? 'fermo' : 'ok') + ' ' + AU.currentTime.toFixed(1) + 's') : AC.state + ' ' + (AC.currentTime - c0).toFixed(1) + 's'); disarmBip(); }, 900);
+  };
   const vidTest = async () => { if (busy) return; playAwake(); await count(6, 'Video muto in corso:', 'Finito. Il podcast va ancora?'); if (AV && !needVideo()) AV.pause(); };
-  const scelta = (lab, k, cur, opts) => { const s = h('select', {onchange:e => { setPref(k, e.target.value); syncWake(); drawGo(); drawPlan(); }}, ...opts.map(([v, t]) => h('option', {value:v, selected:v === cur ? 'selected' : false}, t))); return h('div', {}, h('label', {}, lab, s)); };
+  const scelta = (lab, k, cur, opts) => { const s = h('select', {onchange:e => { setPref(k, e.target.value); auOk = false; syncWake(); drawGo(); drawPlan(); }}, ...opts.map(([v, t]) => h('option', {value:v, selected:v === cur ? 'selected' : false}, t))); return h('div', {}, h('label', {}, lab, s)); };
   box.append(h('p', {}, 'Fai partire il podcast, torna qui e prova un tasto alla volta. Se il podcast si ferma, fallo ripartire e passa al successivo.'),
-    h('button', {class:'btn block', onclick:bipTest('ambient')}, 'Prova 1: bip, modo A'),
-    h('button', {class:'btn block', onclick:bipTest('transient')}, 'Prova 2: bip, modo B'),
-    navigator.wakeLock ? null : h('button', {class:'btn block', onclick:vidTest}, 'Prova 3: schermo sempre acceso'),
-    info,
-    scelta('Suono di fine recupero', 'suono', suono(), [['no','Nessun suono'],['ambient','Bip, modo A'],['transient','Bip, modo B']]),
+    h('button', {class:'btn block', onclick:subito}, 'Prova 1: bip subito'),
+    h('button', {class:'btn block', onclick:bipTest(2, 'ambient')}, 'Prova 2: bip tra 5 secondi, modo A'),
+    h('button', {class:'btn block', onclick:bipTest(3, 'transient')}, 'Prova 3: bip tra 5 secondi, modo B'),
+    h('button', {class:'btn block', onclick:bipTest(4, 'file')}, 'Prova 4: bip tra 5 secondi, modo C'),
+    navigator.wakeLock ? null : h('button', {class:'btn block', onclick:vidTest}, 'Prova 5: schermo sempre acceso'),
+    info, log,
+    scelta('Suono di fine recupero', 'suono', suono(), [['no','Nessun suono'],['ambient','Bip, modo A'],['transient','Bip, modo B'],['file','Bip, modo C']]),
     navigator.wakeLock ? h('p', {class:'note'}, 'Lo schermo resta acceso da solo durante l\'allenamento.') : scelta('Schermo sempre acceso', 'schermo', schermo(), [['no','No'],['si','Sì']]),
     h('p', {class:'note'}, `Palestra ${VERSIONE} · ${location.protocol.slice(0, -1)} · sovrapposizione audio: ${navigator.audioSession ? 'sì' : 'no'} · ${(navigator.userAgent.match(/(?:iPhone )?OS [\d_]+|Android [\d.]+/) || ['altro'])[0].replace(/_/g, '.')}`));
   modal(h('h3', {}, 'Prova con il podcast'), box, h('button', {class:'btn primary block', onclick:closeModal}, 'Fatto'));
 }
 $('#rest-skip').addEventListener('click', stopRest);
-$('#rest-plus').addEventListener('click', () => { try { const r = JSON.parse(sessionStorage.getItem('rest')); r.end = Math.max(r.end, Date.now()) + 15000; r.fired = false; sessionStorage.setItem('rest', JSON.stringify(r)); tickRest(); unlockAudio(); } catch(_) {} });
+$('#rest-plus').addEventListener('click', () => { try { const r = JSON.parse(sessionStorage.getItem('rest')); r.end = Math.max(r.end, Date.now()) + 15000; r.fired = false; sessionStorage.setItem('rest', JSON.stringify(r)); tickRest(); armBip(r.end); } catch(_) {} });
 if (sessionStorage.getItem('rest')) restTimer = setInterval(tickRest, 250);
 
 /* ---------- schermo acceso durante l'allenamento ---------- */
