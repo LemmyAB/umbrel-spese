@@ -190,9 +190,9 @@ function legend(){
 function startRest(sec, name){
   sessionStorage.setItem('rest', JSON.stringify({end:Date.now() + sec*1000, name, fired:false})); tickRest();
   if (!restTimer) restTimer = setInterval(tickRest, 250);
-  armAudio(sec, name);
+  unlockAudio();
 }
-function stopRest(){ sessionStorage.removeItem('rest'); clearInterval(restTimer); restTimer = null; $('#rest').hidden = true; disarmAudio(); }
+function stopRest(){ sessionStorage.removeItem('rest'); clearInterval(restTimer); restTimer = null; $('#rest').hidden = true; }
 function tickRest(){
   let r; try { r = JSON.parse(sessionStorage.getItem('rest')); } catch(_) { r = null; }
   if (!r) { $('#rest').hidden = true; return; }
@@ -201,55 +201,38 @@ function tickRest(){
   $('#rest-t').textContent = left > 0 ? clock(Math.ceil(left)) : 'Via!';
   if (left <= 0 && !r.fired) {
     r.fired = true; sessionStorage.setItem('rest', JSON.stringify(r));
-    if (!audioArmed) beep();
-    if (navigator.vibrate) navigator.vibrate(400);
+    if (left > -3) { beep(); if (navigator.vibrate) navigator.vibrate(400); }   // se torni all'app molto dopo, niente bip in ritardo
     setTimeout(() => { if (JSON.parse(sessionStorage.getItem('rest') || 'null')?.fired) stopRest(); }, 8000);
   }
 }
-/* Il suono di fine recupero e' dentro un file audio lungo quanto il recupero (silenzio + un solo bip, morbido e basso):
-   lo riproduce il telefono come una canzone, quindi parte in cuffia/Bluetooth, anche con lo schermo
-   spento e senza dipendere dai timer della pagina. */
-const AU = new Audio(); AU.preload = 'auto'; let audioArmed = false, auUrl = null, auPrimed = false;
-const BIP = {hz:784, dur:.35, vol:.12};   // volume da 0 a 1: basso apposta, si sente in cuffia
-function wavUrl(sec, bip = true){
-  const R = 8000, n = Math.round(R * (sec + .6)), buf = new ArrayBuffer(44 + n*2), v = new DataView(buf), w = (o, s) => [...s].forEach((c, k) => v.setUint8(o + k, c.charCodeAt(0)));
-  w(0, 'RIFF'); v.setUint32(4, 36 + n*2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, R, true); v.setUint32(28, R*2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n*2, true);
-  const t0 = Math.round(R * sec);
-  for (let k = 0; k < n; k++) {
-    let s = (k % 2 ? 1 : -1) * 3;                                   // quasi-silenzio: tiene viva la riproduzione
-    if (bip && k >= t0) { const t = (k - t0)/R; if (t < BIP.dur) s = Math.round(Math.sin(2*Math.PI*BIP.hz*t) * 32767 * BIP.vol * Math.sin(Math.PI*t/BIP.dur)); }
-    v.setInt16(44 + k*2, s, true);
-  }
-  return URL.createObjectURL(new Blob([buf], {type:'audio/wav'}));
+/* Bip di fine recupero: suono generato al momento e in modalita' "ambient", cioe' sovrapposto a
+   Spotify/podcast senza metterli in pausa. Niente file audio: un brano, anche muto, li fermerebbe. */
+try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch(_) {}
+const BIP = {hz:784, dur:.35, vol:{basso:.1, medio:.2, alto:.45}};
+let AC = null;
+function bipLevel(){ try { const v = localStorage.getItem('bip'); return v in BIP.vol ? v : 'medio'; } catch(_) { return 'medio'; } }
+function audioCtx(){
+  const C = window.AudioContext || window.webkitAudioContext; if (!C) return null;
+  if (!AC || AC.state === 'closed') AC = new C();
+  return AC;
 }
-function primeAudio(){            // al primo tocco: sblocca l'audio del browser
-  if (auPrimed || audioArmed) return; auPrimed = true;
-  try { AU.src = wavUrl(0, false); const p = AU.play(); if (p && p.catch) p.catch(() => { if (!audioArmed) auPrimed = false; }); } catch(_) { auPrimed = false; }
+function unlockAudio(){           // i telefoni permettono il suono solo dopo un tocco
+  try { const c = audioCtx(); if (c && c.state !== 'running') c.resume().catch(() => {}); } catch(_) {}
 }
-document.addEventListener('pointerdown', primeAudio, true);
-function armAudio(sec, name){
-  disarmAudio();
+['touchend', 'click'].forEach(t => document.addEventListener(t, () => { if (ST && ST.attiva) unlockAudio(); }, true));
+async function beep(){
   try {
-    auUrl = wavUrl(sec); AU.src = auUrl; AU.currentTime = 0;
-    const mine = auUrl, p = AU.play(); audioArmed = auPrimed = true;
-    if (p && p.catch) p.catch(() => { if (auUrl === mine) audioArmed = false; });
-    if ('mediaSession' in navigator && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({title:'Recupero · ' + (name || ''), artist:'Palestra'});
-  } catch(_) { audioArmed = false; }
-}
-function disarmAudio(){
-  audioArmed = false; try { AU.pause(); } catch(_) {} if (auUrl) { URL.revokeObjectURL(auUrl); auUrl = null; }
-}
-function beep(){
-  try {
-    const c = new (window.AudioContext || window.webkitAudioContext)(), o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
+    const c = audioCtx(); if (!c) return;
+    if (c.state !== 'running') await Promise.race([c.resume(), new Promise(ok => setTimeout(ok, 1500))]);
+    if (c.state !== 'running') return;
+    const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + .02;
     o.frequency.value = BIP.hz; o.connect(g); g.connect(c.destination);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(BIP.vol, t + BIP.dur/2); g.gain.linearRampToValueAtTime(0, t + BIP.dur);
-    o.start(t); o.stop(t + BIP.dur); o.onended = () => c.close();
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(BIP.vol[bipLevel()], t + .05); g.gain.setValueAtTime(BIP.vol[bipLevel()], t + BIP.dur - .15); g.gain.linearRampToValueAtTime(0, t + BIP.dur);
+    o.start(t); o.stop(t + BIP.dur);
   } catch(_) {}
 }
 $('#rest-skip').addEventListener('click', stopRest);
-$('#rest-plus').addEventListener('click', () => { try { const r = JSON.parse(sessionStorage.getItem('rest')); r.end = Math.max(r.end, Date.now()) + 15000; r.fired = false; sessionStorage.setItem('rest', JSON.stringify(r)); tickRest(); armAudio((r.end - Date.now())/1000, r.name); } catch(_) {} });
+$('#rest-plus').addEventListener('click', () => { try { const r = JSON.parse(sessionStorage.getItem('rest')); r.end = Math.max(r.end, Date.now()) + 15000; r.fired = false; sessionStorage.setItem('rest', JSON.stringify(r)); tickRest(); unlockAudio(); } catch(_) {} });
 if (sessionStorage.getItem('rest')) restTimer = setInterval(tickRest, 250);
 
 /* ---------- schermo acceso durante l'allenamento ---------- */
@@ -312,8 +295,9 @@ function drawPlan(){
       h('button', {class:'btn small', onclick:() => editEx(si, ei)}, 'Modifica')))),
     h('button', {class:'btn', onclick:() => editEx(si, -1)}, '+ Aggiungi esercizio')));
   const obj = h('select', {onchange:e => savePlan({obiettivo:+e.target.value})}, ...[1,2,3,4,5,6,7].map(n => h('option', {value:n, selected:n === ST.obiettivo ? 'selected' : false}, n + (n === 1 ? ' volta' : ' volte') + ' a settimana')));
+  const bip = h('select', {'aria-label':'Volume del bip', onchange:e => { try { localStorage.setItem('bip', e.target.value); } catch(_) {} beep(); }}, ...['basso','medio','alto'].map(n => h('option', {value:n, selected:n === bipLevel() ? 'selected' : false}, n[0].toUpperCase() + n.slice(1))));
   const ta = h('textarea', {rows:'8', spellcheck:'false', 'aria-label':'Schede in formato JSON'}); ta.value = JSON.stringify({schede:ST.schede.map(s => ({...s, esercizi:s.esercizi.map(({img, ...r}) => r)})), legenda:ST.legenda}, null, 1);
-  v.replaceChildren(...blocks, h('div', {class:'card stack'}, h('div', {}, h('label', {}, 'Obiettivo'), obj), h('button', {class:'btn', onclick:legend}, 'Legenda delle sigle')),
+  v.replaceChildren(...blocks, h('div', {class:'card stack'}, h('div', {}, h('label', {}, 'Obiettivo'), obj), h('div', {}, h('label', {}, 'Volume del bip di fine recupero'), bip), h('button', {class:'btn', onclick:beep}, 'Prova il bip'), h('button', {class:'btn', onclick:legend}, 'Legenda delle sigle')),
     h('details', {class:'card'}, h('summary', {}, 'Importa / esporta (JSON)'), h('div', {class:'stack'}, h('p', {class:'note'}, 'Copia questo testo per salvare le schede. Incollando un testo nello stesso formato e premendo Importa, le schede vengono sostituite (le immagini restano agli esercizi con lo stesso identificativo).'), ta,
       h('button', {class:'btn', onclick:() => { let j; try { j = JSON.parse(ta.value); } catch(_) { toast('JSON non valido.'); return; } confirmBox('Sostituire le schede?', 'Le schede attuali verranno sostituite con il testo incollato.', 'Importa', () => api('/api/schede', j).then(load).catch(x => toast(x.message))); }}, 'Importa'))));
 }

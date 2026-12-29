@@ -2,7 +2,7 @@ manifestVersion: 1
 id: home-palestra
 category: files
 name: Palestra
-version: "1.4.1"
+version: "1.5.0"
 tagline: Le tue schede, serie e recuperi, nel telefono
 description: >-
   Le due schede settimanali con una grafica per ogni esercizio, serie, ripetute e recuperi,
@@ -24,4 +24,4 @@ defaultUsername: ""
 defaultPassword: ""
 submitter: Home
 submission: ""
-releaseNotes: "Fine recupero: un solo bip, a volume basso. Nessun suono al primo tocco."
+releaseNotes: "Il bip di fine recupero si sovrappone a musica e podcast senza fermarli; volume regolabile in Schede."
