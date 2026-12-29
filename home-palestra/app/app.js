@@ -202,37 +202,38 @@ function tickRest(){
   if (left <= 0 && !r.fired) {
     r.fired = true; sessionStorage.setItem('rest', JSON.stringify(r));
     if (!audioArmed) beep();
-    if (navigator.vibrate) navigator.vibrate([400,150,400,150,400]);
+    if (navigator.vibrate) navigator.vibrate(400);
     setTimeout(() => { if (JSON.parse(sessionStorage.getItem('rest') || 'null')?.fired) stopRest(); }, 8000);
   }
 }
-/* Il suono di fine recupero e' dentro un file audio lungo quanto il recupero (silenzio + 4 bip):
+/* Il suono di fine recupero e' dentro un file audio lungo quanto il recupero (silenzio + un solo bip, morbido e basso):
    lo riproduce il telefono come una canzone, quindi parte in cuffia/Bluetooth, anche con lo schermo
    spento e senza dipendere dai timer della pagina. */
 const AU = new Audio(); AU.preload = 'auto'; let audioArmed = false, auUrl = null, auPrimed = false;
-function wavUrl(sec){
-  const R = 8000, n = Math.round(R * (sec + 1.7)), buf = new ArrayBuffer(44 + n*2), v = new DataView(buf), w = (o, s) => [...s].forEach((c, k) => v.setUint8(o + k, c.charCodeAt(0)));
+const BIP = {hz:784, dur:.35, vol:.12};   // volume da 0 a 1: basso apposta, si sente in cuffia
+function wavUrl(sec, bip = true){
+  const R = 8000, n = Math.round(R * (sec + .6)), buf = new ArrayBuffer(44 + n*2), v = new DataView(buf), w = (o, s) => [...s].forEach((c, k) => v.setUint8(o + k, c.charCodeAt(0)));
   w(0, 'RIFF'); v.setUint32(4, 36 + n*2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
   v.setUint32(24, R, true); v.setUint32(28, R*2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n*2, true);
   const t0 = Math.round(R * sec);
   for (let k = 0; k < n; k++) {
     let s = (k % 2 ? 1 : -1) * 3;                                   // quasi-silenzio: tiene viva la riproduzione
-    if (k >= t0) { const t = (k - t0) / R, p = t % 0.4; if (p < 0.25) s = Math.round(Math.sin(2*Math.PI*(t < 0.8 ? 988 : 1319)*t) * 30000 * Math.min(1, p*80, (0.25 - p)*80)); }
+    if (bip && k >= t0) { const t = (k - t0)/R; if (t < BIP.dur) s = Math.round(Math.sin(2*Math.PI*BIP.hz*t) * 32767 * BIP.vol * Math.sin(Math.PI*t/BIP.dur)); }
     v.setInt16(44 + k*2, s, true);
   }
   return URL.createObjectURL(new Blob([buf], {type:'audio/wav'}));
 }
 function primeAudio(){            // al primo tocco: sblocca l'audio del browser
-  if (auPrimed) return; auPrimed = true;
-  try { AU.src = wavUrl(0); const p = AU.play(); if (p && p.catch) p.catch(() => { auPrimed = false; }); } catch(_) { auPrimed = false; }
+  if (auPrimed || audioArmed) return; auPrimed = true;
+  try { AU.src = wavUrl(0, false); const p = AU.play(); if (p && p.catch) p.catch(() => { if (!audioArmed) auPrimed = false; }); } catch(_) { auPrimed = false; }
 }
 document.addEventListener('pointerdown', primeAudio, true);
 function armAudio(sec, name){
   disarmAudio();
   try {
     auUrl = wavUrl(sec); AU.src = auUrl; AU.currentTime = 0;
-    const p = AU.play(); audioArmed = true;
-    if (p && p.catch) p.catch(() => { audioArmed = false; });
+    const mine = auUrl, p = AU.play(); audioArmed = auPrimed = true;
+    if (p && p.catch) p.catch(() => { if (auUrl === mine) audioArmed = false; });
     if ('mediaSession' in navigator && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({title:'Recupero · ' + (name || ''), artist:'Palestra'});
   } catch(_) { audioArmed = false; }
 }
@@ -240,7 +241,12 @@ function disarmAudio(){
   audioArmed = false; try { AU.pause(); } catch(_) {} if (auUrl) { URL.revokeObjectURL(auUrl); auUrl = null; }
 }
 function beep(){
-  try { const c = new (window.AudioContext || window.webkitAudioContext)(); [0, .28, .56, .84].forEach(t => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = 988; o.connect(g); g.connect(c.destination); g.gain.setValueAtTime(.5, c.currentTime + t); o.start(c.currentTime + t); o.stop(c.currentTime + t + .18); }); } catch(_) {}
+  try {
+    const c = new (window.AudioContext || window.webkitAudioContext)(), o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
+    o.frequency.value = BIP.hz; o.connect(g); g.connect(c.destination);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(BIP.vol, t + BIP.dur/2); g.gain.linearRampToValueAtTime(0, t + BIP.dur);
+    o.start(t); o.stop(t + BIP.dur); o.onended = () => c.close();
+  } catch(_) {}
 }
 $('#rest-skip').addEventListener('click', stopRest);
 $('#rest-plus').addEventListener('click', () => { try { const r = JSON.parse(sessionStorage.getItem('rest')); r.end = Math.max(r.end, Date.now()) + 15000; r.fired = false; sessionStorage.setItem('rest', JSON.stringify(r)); tickRest(); armAudio((r.end - Date.now())/1000, r.name); } catch(_) {} });
