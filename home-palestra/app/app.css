@@ -105,3 +105,10 @@ details summary{cursor:pointer;font-weight:700}details[open] summary{margin-bott
 
 .lampo{position:fixed;inset:0;z-index:60;background:#1f7a55;pointer-events:none;opacity:0;animation:lampo 1.5s ease-out}
 @keyframes lampo{0%,40%{opacity:.75}20%{opacity:.15}100%{opacity:0}}
+
+.dhead{--t:max(12px,env(safe-area-inset-top,0px));position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:6px;background:var(--bg);margin:0 -14px -6px;padding:var(--t) 14px 8px}
+.dhead .row{flex-wrap:nowrap;gap:6px}.dhead .btn{white-space:nowrap}
+.dclock{font:800 21px/1 system-ui;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (max-width:400px){.dhead .btn{padding-left:9px;padding-right:9px}.dclock{font-size:19px}}
+.sheet{padding-top:0}.sheet .in{grid-template-columns:minmax(0,1fr)}
+@media (max-width:350px){.dhead,.dhead .row{gap:4px}.dhead .btn{padding-left:6px;padding-right:6px;font-size:12px}.dclock{font-size:16px}}

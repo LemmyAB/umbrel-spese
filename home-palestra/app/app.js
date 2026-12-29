@@ -37,7 +37,8 @@ function ph(){
 const exById = id => { for (const s of ST.schede) for (const e of s.esercizi) if (e.id === id) return [s, e]; return [null, null]; };
 const loadStr = e => e.carico == null && e.carico2 == null ? '' :
   [e.carico != null ? kg(e.carico) + (e.etichetta1 ? ' ' + e.etichetta1 : '') : null, e.carico2 != null ? kg(e.carico2) + (e.etichetta2 ? ' ' + e.etichetta2 : '') : null].filter(Boolean).join(' · ');
-const isCardio = e => (e.gruppo || '').toLowerCase() === 'cardio';
+const isCardio = e => ['cardio','riscaldamento'].includes((e.gruppo || '').toLowerCase());
+const chiave = e => e.rif || e.id;
 
 /* ---------- caricamento ---------- */
 async function load(){
@@ -71,10 +72,10 @@ function drawGo(){
   const avviso = suono() === 'no' ? h('button', {class:'btn block', onclick:provaAudio}, 'Il bip è spento: provalo con il podcast') : null;
   if (!ST.schede.length) { v.replaceChildren(h('div', {class:'card'}, h('p', {class:'note'}, 'Nessuna scheda: aggiungila dalla scheda «Schede».'))); return; }
   if (!a) {
-    const last = ST.sessioni[ST.sessioni.length - 1], ids = ST.schede.map(s => s.id);
+    const ids = ST.schede.filter(s => !s.jolly).map(s => s.id), last = ST.sessioni.filter(x => ids.includes(x.scheda)).pop();   // la scheda Mix non entra nell'alternanza
     const next = last ? ids[(ids.indexOf(last.scheda) + 1) % ids.length] : ids[0];
     v.replaceChildren(...(avviso ? [avviso] : []), h('h2', {}, 'Scegli la scheda di oggi'), h('div', {class:'pick'}, ...ST.schede.map(s => h('div', {class:'card' + (s.id === next ? ' sug' : '')},
-      h('div', {class:'t'}, s.nome), h('div', {class:'m'}, s.esercizi.length + ' esercizi · ultima volta: ' + lastDone(s.id) + (s.id === next ? ' · consigliata' : '')),
+      h('div', {class:'t'}, s.nome), h('div', {class:'m'}, s.esercizi.length + ' esercizi · ultima volta: ' + lastDone(s.id) + (s.id === next ? ' · consigliata' : '') + (s.jolly ? ' · se vai una volta sola' : '')),
       h('div', {style:'margin-top:10px'}, h('button', {class:'btn primary block', onclick:() => act('/api/start', {scheda:s.id})}, 'Inizia allenamento'))))));
     return;
   }
@@ -95,9 +96,9 @@ function drawGo(){
 function addExercise(){
   const a = ST.attiva; if (!a) return;
   const others = ST.schede.filter(s => s.id !== a.scheda), kids = [h('h3', {}, 'Aggiungi a questo allenamento')];
-  let n = 0;
+  let n = 0; const visti = new Set(Object.keys(a.fatte).map(id => exById(id)[1]).filter(Boolean).map(chiave));
   others.forEach(s => {
-    const list = s.esercizi.filter(e => !(e.id in a.fatte)); if (!list.length) return;
+    const list = s.esercizi.filter(e => !visti.has(chiave(e))); if (!list.length) return; list.forEach(e => visti.add(chiave(e)));
     kids.push(h('div', {class:'grp'}, s.nome));
     list.forEach(e => { n++; kids.push(h('button', {class:'ex', onclick:async () => {
       closeModal(); try { await api('/api/aggiungi', {ex:e.id}); await load(); toast('Aggiunto: ' + e.nome); } catch(x){ toast(x.message); } }},
@@ -115,7 +116,7 @@ function finish(){
     stopRest(); openEx = null; $('#detail').hidden = true; await load(); toast('Allenamento salvato · ' + dur(Date.now()/1000 - start));
   });
 }
-setInterval(() => { const e = $('#live-t'); if (e && ST && ST.attiva) e.textContent = clock(Date.now()/1000 - ST.attiva.start); }, 1000);
+setInterval(() => { if (ST && ST.attiva) document.querySelectorAll('#live-t,.dclock').forEach(e => { e.textContent = clock(Date.now()/1000 - ST.attiva.start); }); }, 1000);
 
 /* ---------- dettaglio esercizio ---------- */
 function showDetail(id, redraw){
@@ -124,7 +125,7 @@ function showDetail(id, redraw){
   openEx = id; const a = ST.attiva, row = a && a.fatte[id] || null;
   const fact = (k, v) => h('div', {class:'c'}, h('div', {class:'k'}, k), h('div', {class:'v'}, v));
   const parts = [
-    h('div', {class:'row', style:'justify-content:space-between'}, h('button', {class:'btn small', onclick:closeDetail}, '← Indietro'),
+    h('div', {class:'dhead'}, h('button', {class:'btn small', onclick:closeDetail}, '← Indietro'), a ? h('div', {class:'dclock', role:'timer', 'aria-label':'Durata allenamento'}, clock(Date.now()/1000 - a.start)) : null,
       h('div', {class:'row'}, h('button', {class:'btn small', onclick:() => legend()}, 'Legenda'), h('button', {class:'btn small', onclick:() => tips(e)}, 'Consigli'))),
     h('div', {class:'hero'}, e.img ? h('img', {src:'/img/' + e.img, alt:e.nome}) : ph()),
     h('div', {}, h('h3', {id:'d-title'}, e.nome), h('div', {class:'note'}, [sc.nome, e.gruppo].filter(Boolean).join(' · '))),
@@ -209,7 +210,7 @@ function tickRest(){
 }
 /* Suono e schermo. Su iPhone ogni uso dell'audio puo' fermare Spotify, a seconda del modello e di iOS:
    finche' la prova in «Schede» non e' fatta, l'app non tocca ne' audio ne' video. */
-const VERSIONE = '1.7.0';
+const VERSIONE = '1.9.0';
 const pref = (k, d, ok) => { try { const v = localStorage.getItem(k); return ok.includes(v) ? v : d; } catch(_) { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch(_) {} };
 const suono = () => pref('suono', 'no', ['no','ambient','transient','file']);
@@ -372,18 +373,39 @@ function drawPlan(){
     ...s.esercizi.map((e, ei) => h('div', {class:'planrow'}, exRow(e), h('div', {class:'row'},
       ...[h('button', {class:'btn small', 'aria-label':'Su', disabled:ei === 0, onclick:() => move(si, ei, -1)}, '↑'), h('button', {class:'btn small', 'aria-label':'Giù', disabled:ei === s.esercizi.length - 1, onclick:() => move(si, ei, 1)}, '↓')],
       h('button', {class:'btn small', onclick:() => editEx(si, ei)}, 'Modifica')))),
-    h('button', {class:'btn', onclick:() => editEx(si, -1)}, '+ Aggiungi esercizio')));
+    h('button', {class:'btn', onclick:() => apriArchivio(si, null)}, '+ Aggiungi esercizio')));
   const obj = h('select', {onchange:e => savePlan({obiettivo:+e.target.value})}, ...[1,2,3,4,5,6,7].map(n => h('option', {value:n, selected:n === ST.obiettivo ? 'selected' : false}, n + (n === 1 ? ' volta' : ' volte') + ' a settimana')));
   const bip = h('select', {'aria-label':'Volume del bip', onchange:e => { setPref('bip', e.target.value); unlockAudio(); beep(); }}, ...['basso','medio','alto'].map(n => h('option', {value:n, selected:n === bipLevel() ? 'selected' : false}, n[0].toUpperCase() + n.slice(1))));
   const ta = h('textarea', {rows:'8', spellcheck:'false', 'aria-label':'Schede in formato JSON'}); ta.value = JSON.stringify({schede:ST.schede.map(s => ({...s, esercizi:s.esercizi.map(({img, ...r}) => r)})), legenda:ST.legenda}, null, 1);
-  v.replaceChildren(...blocks, h('div', {class:'card stack'}, h('div', {}, h('label', {}, 'Obiettivo'), obj), h('div', {}, h('label', {}, 'Volume del bip di fine recupero'), bip), h('button', {class:'btn', onclick:provaAudio}, 'Suono e schermo: prova con il podcast'), h('button', {class:'btn', onclick:legend}, 'Legenda delle sigle')),
+  v.replaceChildren(...blocks, h('button', {class:'btn block', onclick:() => { ST.schede.push({id:rid(), nome:'Nuova scheda', esercizi:[]}); savePlan().then(() => renameScheda(ST.schede.length - 1)); }}, '+ Nuova scheda'), h('div', {class:'card stack'}, h('div', {}, h('label', {}, 'Obiettivo'), obj), h('div', {}, h('label', {}, 'Volume del bip di fine recupero'), bip), h('button', {class:'btn', onclick:provaAudio}, 'Suono e schermo: prova con il podcast'), h('button', {class:'btn', onclick:legend}, 'Legenda delle sigle')),
     h('details', {class:'card'}, h('summary', {}, 'Importa / esporta (JSON)'), h('div', {class:'stack'}, h('p', {class:'note'}, 'Copia questo testo per salvare le schede. Incollando un testo nello stesso formato e premendo Importa, le schede vengono sostituite (le immagini restano agli esercizi con lo stesso identificativo).'), ta,
       h('button', {class:'btn', onclick:() => { let j; try { j = JSON.parse(ta.value); } catch(_) { toast('JSON non valido.'); return; } confirmBox('Sostituire le schede?', 'Le schede attuali verranno sostituite con il testo incollato.', 'Importa', () => api('/api/schede', j).then(load).catch(x => toast(x.message))); }}, 'Importa'))));
 }
 function move(si, ei, d){ const a = ST.schede[si].esercizi; [a[ei], a[ei+d]] = [a[ei+d], a[ei]]; savePlan(); }
+/* Archivio di esercizi pronti: aggiunge alla scheda, oppure sostituisce l'esercizio «al» */
+let ARCH = null, archG = '';
+async function apriArchivio(si, al){
+  try { if (!ARCH) ARCH = (await api('/api/archivio')).esercizi; } catch(x){ toast(x.message); return; }
+  const sc = ST.schede[si], gia = new Set(sc.esercizi.filter(e => !al || e.id !== al.id).map(chiave)), gruppi = [...new Set(ARCH.map(e => e.gruppo))];
+  if (al) archG = gruppi.includes(al.gruppo) ? al.gruppo : '';
+  const cerca = h('input', {type:'text', placeholder:'Cerca un esercizio', 'aria-label':'Cerca un esercizio'}), lista = h('div', {class:'stack'});
+  const sel = h('select', {'aria-label':'Gruppo muscolare', onchange:e => { archG = e.target.value; disegna(); }}, h('option', {value:''}, 'Tutti i gruppi'), ...gruppi.map(g => h('option', {value:g, selected:g === archG ? 'selected' : false}, g)));
+  const vedi = e => modal(h('h3', {}, e.nome), e.foto ? h('img', {class:'upimg', src:'/arch/' + e.id + '.jpg', alt:''}) : null,
+    h('p', {class:'note'}, `${e.gruppo} · ${isCardio(e) ? e.ripetute : e.serie + ' × ' + e.ripetute + ' · rec ' + e.recupero + '″'}`), e.note ? h('p', {}, h('strong', {}, e.note)) : null,
+    ...(e.consigli || '').split('\n').filter(Boolean).map(x => { const i = x.indexOf(': '); return i > 0 && i < 40 ? h('p', {}, h('strong', {}, x.slice(0, i + 2)), x.slice(i + 2)) : h('p', {}, x); }),
+    h('div', {class:'row'}, h('button', {class:'btn primary', onclick:async () => { try { await api('/api/daarchivio', {scheda:sc.id, arch:e.id, al:al ? al.id : null}); closeModal(); await load(); toast((al ? 'Sostituito con: ' : 'Aggiunto: ') + e.nome); } catch(x){ toast(x.message); } }}, al ? 'Metti al suo posto' : 'Aggiungi alla scheda'),
+      h('button', {class:'btn', onclick:() => apriArchivio(si, al)}, 'Indietro')));
+  function disegna(){
+    const q = cerca.value.trim().toLowerCase(), l = ARCH.filter(e => !gia.has(e.id) && (!al || e.id !== chiave(al)) && (!archG || e.gruppo === archG) && (!q || (e.nome + ' ' + e.gruppo + ' ' + e.note).toLowerCase().includes(q)));
+    lista.replaceChildren(...l.map(e => h('button', {class:'ex', onclick:() => vedi(e)}, h('div', {class:'th'}, e.foto ? h('img', {src:'/arch/' + e.id + '.jpg', alt:'', loading:'lazy'}) : ph()), h('div', {class:'b'}, h('div', {class:'n'}, e.nome), h('div', {class:'i'}, e.gruppo)))), l.length ? '' : h('p', {class:'note'}, 'Nessun esercizio trovato.'));
+  }
+  cerca.addEventListener('input', disegna); disegna();
+  modal(h('h3', {}, al ? 'Sostituisci: ' + al.nome : 'Aggiungi a ' + sc.nome), sel, cerca, lista, al ? null : h('button', {class:'btn block', onclick:() => editEx(si, -1)}, 'Non c\'è? Crealo a mano'), h('button', {class:'btn block', onclick:closeModal}, 'Chiudi'));
+}
 function renameScheda(si){
   const n = h('input', {type:'text', value:ST.schede[si].nome, maxlength:'40'});
-  modal(h('h3', {}, 'Nome della scheda'), n, h('div', {class:'row'}, h('button', {class:'btn primary', onclick:() => { ST.schede[si].nome = n.value; closeModal(); savePlan(); }}, 'Salva'), h('button', {class:'btn', onclick:closeModal}, 'Annulla')));
+  modal(h('h3', {}, 'Nome della scheda'), n, h('div', {class:'row'}, h('button', {class:'btn primary', onclick:() => { ST.schede[si].nome = n.value; closeModal(); savePlan(); }}, 'Salva'), h('button', {class:'btn', onclick:closeModal}, 'Annulla'),
+    h('button', {class:'btn danger', onclick:() => confirmBox('Eliminare la scheda?', ST.schede[si].nome + ': lo storico degli allenamenti resta.', 'Elimina', () => { ST.schede.splice(si, 1); savePlan(); })}, 'Elimina scheda')));
 }
 function editEx(si, ei){
   const isNew = ei < 0, e = isNew ? {id:rid(), nome:'', gruppo:'', serie:3, ripetute:'10', recupero:60, carico:null, etichetta1:null, carico2:null, etichetta2:null, note:'', consigli:'', img:null} : {...ST.schede[si].esercizi[ei]};
@@ -401,11 +423,12 @@ function editEx(si, ei){
         try { await api('/api/schede', {schede:ST.schede}); if (file.files[0]) { const rr2 = await fetch('/api/img/' + e.id, {method:'POST', headers:{'Content-Type':'application/octet-stream'}, body:file.files[0]}); const j = await rr2.json(); if (!rr2.ok) throw new Error(j.error); } closeModal(); await load(); }
         catch(x){ toast(x.message); await load(); editEx(si, isNew ? ST.schede[si].esercizi.length - 1 : ei); }
       }}, 'Salva'), h('button', {class:'btn', onclick:closeModal}, 'Annulla'),
+      isNew ? null : h('button', {class:'btn', onclick:() => apriArchivio(si, e)}, 'Sostituisci'),
       isNew ? null : h('button', {class:'btn danger', onclick:() => { closeModal(); confirmBox('Eliminare l\'esercizio?', e.nome, 'Elimina', () => { ST.schede[si].esercizi.splice(ei, 1); savePlan(); }); }}, 'Elimina')));
 }
 
 /* ---------- finestre ---------- */
-function modal(...kids){ $('#modal-box').replaceChildren(...kids); $('#toast').hidden = true; $('#modal').hidden = false; $('#modal').scrollTop = $('#modal-box').scrollTop = 0; }
+function modal(...kids){ $('#modal-box').replaceChildren(...kids.filter(Boolean)); $('#toast').hidden = true; $('#modal').hidden = false; $('#modal').scrollTop = $('#modal-box').scrollTop = 0; }
 function closeModal(){ $('#modal').hidden = true; }
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 function confirmBox(t, p, yes, fn){

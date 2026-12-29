@@ -4,6 +4,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import sys
 import threading
 import time
@@ -87,6 +88,127 @@ def save():
     os.replace(tmp, FILE)
 
 
+MIX = ["a-legpress", "a-panca", "b-lat", "a-legcurl", "a-alzate", "b-pushdown", "b-curlcavo", "a-plank"]
+
+
+def chiave(e):
+    """Esercizi uguali in schede diverse (campo rif) hanno la stessa chiave e lo stesso carico."""
+    return e.get("rif") or e["id"]
+
+
+def add_mix():
+    """Una volta sola: aggiunge la scheda Mix copiando gli esercizi dalle schede dell'utente, con i carichi attuali."""
+    if D.get("mix"):
+        return
+    D["mix"] = 1
+    cur = {e["id"]: e for sc in D["schede"] for e in sc["esercizi"]}
+    if any(sc["id"] == "MIX" for sc in D["schede"]) or not any(x in cur for x in MIX) or len(D["schede"]) >= 10:
+        save()
+        return
+
+    def copia(e, **k):
+        n = dict(e, **k)
+        n["img"] = None
+        if e.get("img"):
+            name = secrets.token_hex(6) + "." + e["img"].rsplit(".", 1)[-1]
+            try:
+                shutil.copyfile(os.path.join(IMG, e["img"]), os.path.join(IMG, name))
+                n["img"] = name
+            except OSError:
+                pass
+        return n
+
+    risc = dict(id="m-risc", nome="Riscaldamento: camminata su tappeto", gruppo="Riscaldamento", serie=1, ripetute="10 minuti", recupero=0, carico=None, etichetta1=None,
+                carico2=None, etichetta2=None, note="Ritmo facile, poi aumenta un po' alla volta", rif=None, img=(cur.get("a-cardio") or {}).get("img"),
+                consigli="Come: parti piano e aumenta passo e pendenza poco alla volta, fino a scaldarti senza avere il fiatone.\n"
+                         "Come: prima della leg press e della panca fai anche una o due serie leggere dello stesso esercizio.\n"
+                         "Attenzione: qui serve a preparare il corpo, non a stancarti: conserva le energie per i pesi.")
+    es = [copia(risc)] + [copia(cur[x], id="m-" + x[2:], rif=chiave(cur[x])) for x in MIX if x in cur]
+    D["schede"].append(dict(id="MIX", nome="Mix · Settimana singola", jolly=True, esercizi=es))
+    save()
+
+
+def archivio():
+    """Archivio di esercizi pronti (archivio/archivio.json), da cui pescare quando si cambia scheda."""
+    try:
+        with open(os.path.join(HERE, "archivio", "archivio.json"), encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return []
+
+
+def foto_archivio(e):
+    img = e.get("img") or ""
+    if not img:
+        return None
+    return os.path.join(HERE, "seed", "img", img[5:]) if img.startswith("seed:") else os.path.join(HERE, "archivio", img)
+
+
+def da_archivio(f):
+    """Aggiunge un esercizio dell'archivio a una scheda, oppure lo mette al posto di un altro (campo al)."""
+    lib = next((x for x in ARCH if x["id"] == str(f.get("arch"))), None)
+    sc = next((x for x in D["schede"] if x["id"] == f.get("scheda")), None)
+    if not lib or not sc:
+        raise Bad("Esercizio o scheda non trovati.", 404)
+    es = sc["esercizi"]
+    pos = next((i for i, x in enumerate(es) if x["id"] == f.get("al")), None)
+    if f.get("al") and pos is None:
+        raise Bad("Esercizio da sostituire non trovato.", 404)
+    if any(chiave(x) == lib["id"] for i, x in enumerate(es) if i != pos):
+        raise Bad("Questo esercizio è già nella scheda.")
+    n = dict(lib, id=secrets.token_hex(4), rif=lib["id"], img=None)
+    gemello = next((x for s in D["schede"] for x in s["esercizi"] if chiave(x) == lib["id"]), None)
+    if gemello:
+        n["carico"], n["carico2"] = gemello["carico"], gemello.get("carico2")
+    src = foto_archivio(lib)
+    if src:
+        name = secrets.token_hex(6) + ".jpg"
+        try:
+            os.makedirs(IMG, exist_ok=True)
+            shutil.copyfile(src, os.path.join(IMG, name))
+            n["img"] = name
+        except OSError:
+            pass
+    if pos is None:
+        es.append(n)
+    else:
+        es[pos] = n
+    D["schede"] = clean_plan(D["schede"])
+    clean_att()
+
+
+ARCH = archivio()
+
+
+def add_lombari():
+    """Una volta sola: iperestensioni per la zona lombare nella scheda Mix, prima del plank."""
+    if D.get("mix", 0) >= 2:
+        return
+    D["mix"] = 2
+    sc = next((x for x in D["schede"] if x["id"] == "MIX"), None)
+    if sc and not any(e["id"] == "m-lombari" for x in D["schede"] for e in x["esercizi"]):
+        img = secrets.token_hex(6) + ".jpg"
+        try:
+            os.makedirs(IMG, exist_ok=True)
+            shutil.copyfile(os.path.join(HERE, "seed", "img", "m-lombari.jpg"), os.path.join(IMG, img))
+        except OSError:
+            img = None
+        e = dict(id="m-lombari", nome="Iperestensioni su panca a 45°", gruppo="Lombari", serie=3, ripetute="10 / 12", recupero=60, carico=None, etichetta1=None,
+                 carico2=None, etichetta2=None, note="A corpo libero, sali solo fino al corpo in linea", rif=None, img=img,
+                 consigli="Come: regola il cuscino appena sotto le ossa del bacino, così il busto si piega libero. Talloni ben fermi, braccia incrociate sul petto.\n"
+                          "Come: scendi lentamente con la schiena dritta, piegandoti dalle anche; risali stringendo i glutei e fermati quando spalle, schiena e gambe sono in linea.\n"
+                          "Evita: salire oltre la linea inarcando la schiena. È l'errore più comune e quello che carica di più la zona lombare.\n"
+                          "Evita: slancio, movimenti veloci e testa buttata all'indietro.\n"
+                          "Attenzione: parti senza peso. Aggiungi un disco leggero al petto solo quando 3 serie da 12 ti vengono facili e controllate.\n"
+                          "Attenzione: se hai o hai avuto mal di schiena o un'ernia, chiedi prima al trainer o al medico. Se senti dolore alla schiena, o che scende nella gamba, fermati.")
+        es = sc["esercizi"]
+        es.insert(next((i for i, x in enumerate(es) if x["id"] == "m-plank"), len(es)), e)
+        a = D["attiva"]
+        if a and a["scheda"] == "MIX":
+            a["fatte"].setdefault("m-lombari", [False] * e["serie"])
+    save()
+
+
 def num(v, lo, hi, nome, intero=False, vuoto=False):
     if v in (None, "") and vuoto:
         return None
@@ -125,11 +247,17 @@ def clean_plan(schede):
                 raise Bad("Ogni esercizio ha bisogno di un nome.")
             img = old.get(eid, {}).get("img")                 # l'immagine si cambia solo dal caricamento
             es.append(dict(id=eid, nome=nome, gruppo=txt(e.get("gruppo"), 40), serie=num(e.get("serie", 3), 1, 20, "Serie", True),
-                           ripetute=txt(e.get("ripetute", "10"), 20), recupero=num(e.get("recupero", 60), 0, 900, "Recupero", True),
+                           ripetute=txt(e.get("ripetute", "10"), 40), recupero=num(e.get("recupero", 60), 0, 900, "Recupero", True),
                            carico=num(e.get("carico"), 0, 1000, "Carico", vuoto=True), etichetta1=txt(e.get("etichetta1"), 30) or None,
                            carico2=num(e.get("carico2"), 0, 1000, "Secondo carico", vuoto=True), etichetta2=txt(e.get("etichetta2"), 30) or None, note=txt(e.get("note"), 300),
-                           consigli=str(e.get("consigli") or "").strip()[:1500], img=img))
-        out.append(dict(id=sid, nome=txt(s.get("nome"), 40) or ("Scheda " + sid), esercizi=es))
+                           consigli=str(e.get("consigli") or "").strip()[:1500], rif=(txt(e.get("rif"), 40) if ID_RE.match(txt(e.get("rif"), 40)) else None), img=img))
+        out.append(dict(id=sid, nome=txt(s.get("nome"), 40) or ("Scheda " + sid), jolly=bool(s.get("jolly")), esercizi=es))
+    for k in ("carico", "carico2"):                           # carico cambiato in una scheda: vale anche per lo stesso esercizio nelle altre
+        nuovi = {chiave(e): e[k] for s in out for e in s["esercizi"] if e["id"] in old and old[e["id"]].get(k) != e[k]}
+        for s in out:
+            for e in s["esercizi"]:
+                if chiave(e) in nuovi:
+                    e[k] = nuovi[chiave(e)]
     return out
 
 
@@ -187,6 +315,16 @@ class H(BaseHTTPRequestHandler):
                 f, ct = STATIC[p]
                 with open(os.path.join(HERE, f), "rb") as fh:
                     return self.send(200, fh.read(), ct)
+            if p == "/api/archivio":
+                return self.send(200, dict(esercizi=[dict(id=e["id"], nome=e["nome"], gruppo=e["gruppo"], serie=e["serie"], ripetute=e["ripetute"], recupero=e["recupero"],
+                                                          note=e["note"], consigli=e["consigli"], foto=bool(e.get("img"))) for e in ARCH]))
+            m = re.fullmatch(r"/arch/([a-z0-9-]{1,45})\.jpg", p)
+            if m:
+                e = next((x for x in ARCH if x["id"] == m.group(1)), None)
+                if not e or not foto_archivio(e):
+                    raise Bad("Non trovato", 404)
+                with open(foto_archivio(e), "rb") as fh:
+                    return self.send(200, fh.read(), "image/jpeg")
             if p == "/api/state":
                 with LOCK:
                     return self.send(200, dict(D, ora=int(time.time())))
@@ -264,6 +402,8 @@ class H(BaseHTTPRequestHandler):
             if "obiettivo" in f:
                 D["obiettivo"] = num(f["obiettivo"], 1, 7, "Obiettivo", True)
             clean_att()
+        elif p == "/api/daarchivio":
+            da_archivio(f)
         elif p == "/api/start":
             if D["attiva"]:
                 raise Bad("C'è già un allenamento in corso.")
@@ -300,8 +440,9 @@ class H(BaseHTTPRequestHandler):
             kg = num(f.get("kg"), 0, 1000, "Carico")
             k = "carico2" if f.get("quale") == 2 else "carico"
             if e.get(k) != kg:
-                e[k] = kg
-                D["carichi"].append(dict(ex=e["id"], kg=kg, t=now, quale=2 if k == "carico2" else 1))
+                for x in [x for s in D["schede"] for x in s["esercizi"] if chiave(x) == chiave(e)]:
+                    x[k] = kg
+                    D["carichi"].append(dict(ex=x["id"], kg=kg, t=now, quale=2 if k == "carico2" else 1))
                 D["carichi"] = D["carichi"][-2000:]
         elif p == "/api/finish":
             a = D["attiva"]
@@ -346,4 +487,6 @@ def main():
 
 
 if __name__ == "__main__":
+    add_mix()
+    add_lombari()
     main()

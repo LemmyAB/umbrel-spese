@@ -3,7 +3,7 @@ id: home-palestra
 category: files
 name: Palestra
 icon: https://raw.githubusercontent.com/LemmyAB/umbrel-spese/main/home-palestra/icon.png
-version: "1.7.0"
+version: "1.9.0"
 tagline: Le tue schede, serie e recuperi, nel telefono
 description: >-
   Le due schede settimanali con una grafica per ogni esercizio, serie, ripetute e recuperi,
@@ -25,4 +25,4 @@ defaultUsername: ""
 defaultPassword: ""
 submitter: Home
 submission: ""
-releaseNotes: "Bip di fine recupero programmato al tocco, con tre modi da provare insieme al podcast."
+releaseNotes: "Archivio di oltre 60 esercizi da aggiungere o sostituire nelle schede; scheda Mix per le settimane con un solo allenamento; cronometro sempre visibile."
