@@ -102,3 +102,6 @@ details summary{cursor:pointer;font-weight:700}details[open] summary{margin-bott
 .stats{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media (max-width:380px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (prefers-color-scheme:dark){.setb[aria-pressed=true],.rest.end{color:#08251a}}
+
+.lampo{position:fixed;inset:0;z-index:60;background:#1f7a55;pointer-events:none;opacity:0;animation:lampo 1.5s ease-out}
+@keyframes lampo{0%,40%{opacity:.75}20%{opacity:.15}100%{opacity:0}}

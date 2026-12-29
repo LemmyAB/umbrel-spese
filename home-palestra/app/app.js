@@ -68,11 +68,12 @@ function exRow(e, done){
 function lastDone(sid){ const s = ST.sessioni.filter(x => x.scheda === sid).pop(); return s ? dayLabel(s.start) : 'mai'; }
 function drawGo(){
   const v = $('#v-go'), a = ST.attiva;
+  const avviso = suono() === 'no' ? h('button', {class:'btn block', onclick:provaAudio}, 'Il bip è spento: provalo con il podcast') : null;
   if (!ST.schede.length) { v.replaceChildren(h('div', {class:'card'}, h('p', {class:'note'}, 'Nessuna scheda: aggiungila dalla scheda «Schede».'))); return; }
   if (!a) {
     const last = ST.sessioni[ST.sessioni.length - 1], ids = ST.schede.map(s => s.id);
     const next = last ? ids[(ids.indexOf(last.scheda) + 1) % ids.length] : ids[0];
-    v.replaceChildren(h('h2', {}, 'Scegli la scheda di oggi'), h('div', {class:'pick'}, ...ST.schede.map(s => h('div', {class:'card' + (s.id === next ? ' sug' : '')},
+    v.replaceChildren(...(avviso ? [avviso] : []), h('h2', {}, 'Scegli la scheda di oggi'), h('div', {class:'pick'}, ...ST.schede.map(s => h('div', {class:'card' + (s.id === next ? ' sug' : '')},
       h('div', {class:'t'}, s.nome), h('div', {class:'m'}, s.esercizi.length + ' esercizi · ultima volta: ' + lastDone(s.id) + (s.id === next ? ' · consigliata' : '')),
       h('div', {style:'margin-top:10px'}, h('button', {class:'btn primary block', onclick:() => act('/api/start', {scheda:s.id})}, 'Inizia allenamento'))))));
     return;
@@ -193,6 +194,7 @@ function startRest(sec, name){
   unlockAudio();
 }
 function stopRest(){ sessionStorage.removeItem('rest'); clearInterval(restTimer); restTimer = null; $('#rest').hidden = true; }
+function lampo(){ const l = h('div', {class:'lampo', 'aria-hidden':'true'}); document.body.append(l); setTimeout(() => l.remove(), 1600); }   // segnale visivo, funziona anche senza suono
 function tickRest(){
   let r; try { r = JSON.parse(sessionStorage.getItem('rest')); } catch(_) { r = null; }
   if (!r) { $('#rest').hidden = true; return; }
@@ -201,35 +203,60 @@ function tickRest(){
   $('#rest-t').textContent = left > 0 ? clock(Math.ceil(left)) : 'Via!';
   if (left <= 0 && !r.fired) {
     r.fired = true; sessionStorage.setItem('rest', JSON.stringify(r));
-    if (left > -3) { beep(); if (navigator.vibrate) navigator.vibrate(400); }   // se torni all'app molto dopo, niente bip in ritardo
+    if (left > -3) { beep(); lampo(); if (navigator.vibrate) navigator.vibrate(400); }   // se torni all'app molto dopo, niente bip in ritardo
     setTimeout(() => { if (JSON.parse(sessionStorage.getItem('rest') || 'null')?.fired) stopRest(); }, 8000);
   }
 }
-/* Bip di fine recupero: suono generato al momento e in modalita' "ambient", cioe' sovrapposto a
-   Spotify/podcast senza metterli in pausa. Niente file audio: un brano, anche muto, li fermerebbe. */
-try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch(_) {}
+/* Suono e schermo. Su iPhone ogni uso dell'audio puo' fermare Spotify, a seconda del modello e di iOS:
+   finche' la prova in «Schede» non e' fatta, l'app non tocca ne' audio ne' video. */
+const VERSIONE = '1.6.0';
+const pref = (k, d, ok) => { try { const v = localStorage.getItem(k); return ok.includes(v) ? v : d; } catch(_) { return d; } };
+const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch(_) {} };
+const suono = () => pref('suono', 'no', ['no','ambient','transient']);
+const schermo = () => pref('schermo', 'no', ['no','si']);
 const BIP = {hz:784, dur:.35, vol:{basso:.1, medio:.2, alto:.45}};
-let AC = null;
-function bipLevel(){ try { const v = localStorage.getItem('bip'); return v in BIP.vol ? v : 'medio'; } catch(_) { return 'medio'; } }
-function audioCtx(){
+const bipLevel = () => pref('bip', 'medio', Object.keys(BIP.vol));
+let AC = null, unlocked = false;
+function audioCtx(tipo){
   const C = window.AudioContext || window.webkitAudioContext; if (!C) return null;
-  if (!AC || AC.state === 'closed') AC = new C();
+  try { if (navigator.audioSession && navigator.audioSession.type !== tipo) navigator.audioSession.type = tipo; } catch(_) {}   // sempre PRIMA di attivare l'audio
+  if (!AC || AC.state === 'closed') { AC = new C(); unlocked = false; }
   return AC;
 }
-function unlockAudio(){           // i telefoni permettono il suono solo dopo un tocco
-  try { const c = audioCtx(); if (c && c.state !== 'running') c.resume().catch(() => {}); } catch(_) {}
+async function unlockAudio(tipo = suono()){     // il telefono permette il suono solo dopo un tocco: sblocca e rimetti subito a riposo
+  if (tipo === 'no') return;
+  try { const c = audioCtx(tipo); if (!c || unlocked) return; await c.resume(); unlocked = true; await c.suspend(); } catch(_) {}
 }
-['touchend', 'click'].forEach(t => document.addEventListener(t, () => { if (ST && ST.attiva) unlockAudio(); }, true));
-async function beep(){
+async function beep(tipo = suono()){
+  if (tipo === 'no') return;
   try {
-    const c = audioCtx(); if (!c) return;
-    if (c.state !== 'running') await Promise.race([c.resume(), new Promise(ok => setTimeout(ok, 1500))]);
+    const c = audioCtx(tipo); if (!c) return;
+    await Promise.race([c.resume(), new Promise(ok => setTimeout(ok, 1500))]);
     if (c.state !== 'running') return;
-    const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + .02;
+    const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + .05, vol = BIP.vol[bipLevel()];
     o.frequency.value = BIP.hz; o.connect(g); g.connect(c.destination);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(BIP.vol[bipLevel()], t + .05); g.gain.setValueAtTime(BIP.vol[bipLevel()], t + BIP.dur - .15); g.gain.linearRampToValueAtTime(0, t + BIP.dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .05); g.gain.setValueAtTime(vol, t + BIP.dur - .15); g.gain.linearRampToValueAtTime(0, t + BIP.dur);
+    o.onended = () => setTimeout(() => c.suspend().catch(() => {}), 300);
     o.start(t); o.stop(t + BIP.dur);
   } catch(_) {}
+}
+/* Prova guidata: una cosa alla volta, con il podcast acceso */
+function provaAudio(){
+  const info = h('p', {class:'note'}), box = h('div', {class:'stack'});
+  let busy = false;
+  const count = (sec, msg, end) => new Promise(ok => { busy = true; const t0 = Date.now() + sec*1000, iv = setInterval(() => { const l = Math.ceil((t0 - Date.now())/1000); if (l > 0) { info.textContent = msg + ' ' + l + '…'; return; } clearInterval(iv); busy = false; info.textContent = end; ok(); }, 200); info.textContent = msg + ' ' + sec + '…'; });
+  const bipTest = tipo => async () => { if (busy) return; unlockAudio(tipo); await count(5, 'Bip tra', 'Bip! Il podcast va ancora?'); beep(tipo); };
+  const vidTest = async () => { if (busy) return; playAwake(); await count(6, 'Video muto in corso:', 'Finito. Il podcast va ancora?'); if (AV && !needVideo()) AV.pause(); };
+  const scelta = (lab, k, cur, opts) => { const s = h('select', {onchange:e => { setPref(k, e.target.value); syncWake(); drawGo(); drawPlan(); }}, ...opts.map(([v, t]) => h('option', {value:v, selected:v === cur ? 'selected' : false}, t))); return h('div', {}, h('label', {}, lab, s)); };
+  box.append(h('p', {}, 'Fai partire il podcast, torna qui e prova un tasto alla volta. Se il podcast si ferma, fallo ripartire e passa al successivo.'),
+    h('button', {class:'btn block', onclick:bipTest('ambient')}, 'Prova 1: bip, modo A'),
+    h('button', {class:'btn block', onclick:bipTest('transient')}, 'Prova 2: bip, modo B'),
+    navigator.wakeLock ? null : h('button', {class:'btn block', onclick:vidTest}, 'Prova 3: schermo sempre acceso'),
+    info,
+    scelta('Suono di fine recupero', 'suono', suono(), [['no','Nessun suono'],['ambient','Bip, modo A'],['transient','Bip, modo B']]),
+    navigator.wakeLock ? h('p', {class:'note'}, 'Lo schermo resta acceso da solo durante l\'allenamento.') : scelta('Schermo sempre acceso', 'schermo', schermo(), [['no','No'],['si','Sì']]),
+    h('p', {class:'note'}, `Palestra ${VERSIONE} · ${location.protocol.slice(0, -1)} · sovrapposizione audio: ${navigator.audioSession ? 'sì' : 'no'} · ${(navigator.userAgent.match(/(?:iPhone )?OS [\d_]+|Android [\d.]+/) || ['altro'])[0].replace(/_/g, '.')}`));
+  modal(h('h3', {}, 'Prova con il podcast'), box, h('button', {class:'btn primary block', onclick:closeModal}, 'Fatto'));
 }
 $('#rest-skip').addEventListener('click', stopRest);
 $('#rest-plus').addEventListener('click', () => { try { const r = JSON.parse(sessionStorage.getItem('rest')); r.end = Math.max(r.end, Date.now()) + 15000; r.fired = false; sessionStorage.setItem('rest', JSON.stringify(r)); tickRest(); unlockAudio(); } catch(_) {} });
@@ -246,10 +273,16 @@ async function syncWake(){
 /* Su http (come sull'Umbrel) il browser non offre la funzione "schermo acceso": si ripiega su un
    minuscolo video nero, muto e in ripetizione, che tiene sveglio lo schermo come quando guardi un filmato. */
 let AV = null;
+const needVideo = () => !!(ST && ST.attiva && schermo() === 'si' && !navigator.wakeLock && !document.hidden);
 function keepAwakeVideo(){
   try {
-    const need = ST && ST.attiva && !navigator.wakeLock && !document.hidden;
-    if (!need) { if (AV) AV.pause(); return; }
+    if (!needVideo()) { if (AV) AV.pause(); return; }
+    playAwake();
+  } catch(_) {}
+}
+function playAwake(){
+  try {
+    try { if (navigator.audioSession && navigator.audioSession.type === 'auto') navigator.audioSession.type = 'ambient'; } catch(_) {}
     if (!AV) {
       AV = document.createElement('video'); AV.muted = true; AV.loop = true; AV.playsInline = true; AV.setAttribute('playsinline', ''); AV.setAttribute('aria-hidden', 'true');
       AV.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none';
@@ -295,9 +328,9 @@ function drawPlan(){
       h('button', {class:'btn small', onclick:() => editEx(si, ei)}, 'Modifica')))),
     h('button', {class:'btn', onclick:() => editEx(si, -1)}, '+ Aggiungi esercizio')));
   const obj = h('select', {onchange:e => savePlan({obiettivo:+e.target.value})}, ...[1,2,3,4,5,6,7].map(n => h('option', {value:n, selected:n === ST.obiettivo ? 'selected' : false}, n + (n === 1 ? ' volta' : ' volte') + ' a settimana')));
-  const bip = h('select', {'aria-label':'Volume del bip', onchange:e => { try { localStorage.setItem('bip', e.target.value); } catch(_) {} beep(); }}, ...['basso','medio','alto'].map(n => h('option', {value:n, selected:n === bipLevel() ? 'selected' : false}, n[0].toUpperCase() + n.slice(1))));
+  const bip = h('select', {'aria-label':'Volume del bip', onchange:e => { setPref('bip', e.target.value); unlockAudio(); beep(); }}, ...['basso','medio','alto'].map(n => h('option', {value:n, selected:n === bipLevel() ? 'selected' : false}, n[0].toUpperCase() + n.slice(1))));
   const ta = h('textarea', {rows:'8', spellcheck:'false', 'aria-label':'Schede in formato JSON'}); ta.value = JSON.stringify({schede:ST.schede.map(s => ({...s, esercizi:s.esercizi.map(({img, ...r}) => r)})), legenda:ST.legenda}, null, 1);
-  v.replaceChildren(...blocks, h('div', {class:'card stack'}, h('div', {}, h('label', {}, 'Obiettivo'), obj), h('div', {}, h('label', {}, 'Volume del bip di fine recupero'), bip), h('button', {class:'btn', onclick:beep}, 'Prova il bip'), h('button', {class:'btn', onclick:legend}, 'Legenda delle sigle')),
+  v.replaceChildren(...blocks, h('div', {class:'card stack'}, h('div', {}, h('label', {}, 'Obiettivo'), obj), h('div', {}, h('label', {}, 'Volume del bip di fine recupero'), bip), h('button', {class:'btn', onclick:provaAudio}, 'Suono e schermo: prova con il podcast'), h('button', {class:'btn', onclick:legend}, 'Legenda delle sigle')),
     h('details', {class:'card'}, h('summary', {}, 'Importa / esporta (JSON)'), h('div', {class:'stack'}, h('p', {class:'note'}, 'Copia questo testo per salvare le schede. Incollando un testo nello stesso formato e premendo Importa, le schede vengono sostituite (le immagini restano agli esercizi con lo stesso identificativo).'), ta,
       h('button', {class:'btn', onclick:() => { let j; try { j = JSON.parse(ta.value); } catch(_) { toast('JSON non valido.'); return; } confirmBox('Sostituire le schede?', 'Le schede attuali verranno sostituite con il testo incollato.', 'Importa', () => api('/api/schede', j).then(load).catch(x => toast(x.message))); }}, 'Importa'))));
 }
